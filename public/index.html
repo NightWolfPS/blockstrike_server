@@ -9,7 +9,7 @@ input,button,select{display:block;box-sizing:border-box;width:100%;margin:8px 0;
 td,th{padding:3px 12px}.t0{color:#ff6b5e}.t1{color:#5eb0ff}[hidden]{display:none!important}
 </style>
 <div id="menu" class="panel"><h1>Block Strike</h1><input id="nick" maxlength="16" placeholder="Никнейм"><select id="mode"><option value="tdm">Командный бой</option><option value="bomb">Закладка бомбы</option></select><button id="play">Найти матч</button><div id="err"></div></div>
-<div id="hud" hidden><div id="top" class="h"></div><div id="hp" class="h"></div><div id="am" class="h"></div><div id="cr" class="h">+</div><div id="feed" class="h"></div><div id="msg" class="h"></div><div id="hurt"></div></div>
+<div id="hud" hidden><div id="top" class="h"></div><div id="hp" class="h"></div><div id="am" class="h"></div><div id="cr" class="h">+</div><div id="feed" class="h"></div><div id="msg" class="h"></div><canvas id="mini" class="h" width="231" height="171" style="left:12px;top:62px;border:2px solid #fff6;border-radius:6px;opacity:.9"></canvas><div id="hurt"></div><div id="flash" style="position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none"></div></div>
 <div id="board" class="panel" hidden></div>
 <div id="pause" class="panel" style="z-index:3" hidden><h2>Меню</h2><p>Матч продолжается без паузы.</p><label>Громкость<input id="vol" type="range" min="0" max="1" step=".05" value=".6"></label><button id="resume">Продолжить</button><button id="quit">Выйти из игры</button></div>
 <script type="module">
@@ -91,28 +91,75 @@ setInterval(()=>{if(!st||Math.random()>.15)return;const p=Math.random()*2-1;
  if(theme==='warehouse')tone(700+Math.random()*300,600,.9,.015,p);else{tone(2400,3300,.12,.02,p);setTimeout(()=>tone(2800,3500,.1,.015,p),160)}},1000);
 function gun(type){
  const g=new T.Group();
- if(type==='knife'){box(g,.03,.07,.3,0,0,-.2,'#dde5ea');box(g,.05,.08,.14,0,0,.02,'#333')}
+ if(type==='nade'){box(g,.13,.17,.13,0,0,-.1,'#5d7a3a');box(g,.05,.05,.05,0,.1,-.1,'#ddd')}
+ else if(type==='knife'){box(g,.03,.07,.3,0,0,-.2,'#dde5ea');box(g,.05,.08,.14,0,0,.02,'#333')}
  else{const l=type==='rifle'?.6:.25;box(g,.08,.11,l,0,0,-l/2,'#30353d');box(g,.06,.18,.08,0,-.12,0,'#222');
   if(type==='rifle'){box(g,.07,.2,.09,0,-.14,-.28,'#c98a2b');box(g,.09,.12,.2,0,-.02,.1,'#8a5a30');box(g,.04,.04,.25,0,.02,-.7,'#111')}}
  return g;
 }
 function soldier(p){
  const g=new T.Group(),c=p.team?'#2f7fd6':'#d9483b';
- for(const s of [-1,1]){box(g,.26,.7,.3,s*.17,.35,0,'#3a4150');box(g,.18,.6,.22,s*.44,1.05,-.05,c)}
- box(g,.68,.7,.4,0,1.05,0,c);box(g,.42,.42,.42,0,1.62,0,'#f0c29a');box(g,.48,.18,.48,0,1.85,0,c);box(g,.32,.08,.02,0,1.66,-.22,'#222');
- g.hand=new T.Group();g.hand.position.set(.4,1,-.35);g.add(g.hand);
+ g.legs=new T.Group();g.up=new T.Group();g.add(g.legs,g.up);
+ for(const s of [-1,1]){box(g.legs,.26,.7,.3,s*.17,.35,0,'#3a4150');box(g.up,.18,.6,.22,s*.44,1.05,-.05,c)}
+ box(g.up,.68,.7,.4,0,1.05,0,c);box(g.up,.42,.42,.42,0,1.62,0,'#f0c29a');box(g.up,.48,.18,.48,0,1.85,0,c);box(g.up,.32,.08,.02,0,1.66,-.22,'#222');
+ g.hand=new T.Group();g.hand.position.set(.4,1,-.35);g.up.add(g.hand);
  const cv=document.createElement('canvas');cv.width=256;cv.height=48;const x=cv.getContext('2d');x.font='bold 30px sans-serif';x.textAlign='center';x.fillStyle=p.team?'#8cc8ff':'#ff9a8f';x.strokeStyle='#000';x.lineWidth=5;x.strokeText(p.name,128,34,244);x.fillText(p.name,128,34,244);
  g.tag=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv)}));g.tag.scale.set(2,.375,1);g.tag.position.y=2.3;g.add(g.tag);scene.add(g);return g;
 }
 let ws,id,myTeam,map=[],st,pos=new T.Vector3(),vy=0,ground=true,yaw=0,pitch=0,weapon='rifle',view,down=false,last=0,sent=0,done=false;
 const keys={},others=new Map(),meshes=[];
-let site;
+const KINDS=['frag','smoke','flash'],COL={frag:'#4c7a2f',smoke:'#c8ccd0',flash:'#ffe37a'};let gk='frag',duck=false,sites=[];
+const flying=new T.Group(),loot=new T.Group(),smokes=new T.Group();scene.add(flying,loot,smokes);
+const ico=new T.IcosahedronGeometry(1,1),mats={};
+function ball(parent,p,r,c){mats[c]??=new T.MeshLambertMaterial({color:c,flatShading:true,side:T.DoubleSide});const m=new T.Mesh(ico,mats[c]);m.position.set(...p);m.scale.setScalar(r);parent.add(m);return m}
+const mini=$('mini').getContext('2d'),plan=document.createElement('canvas'),seen=new Map();let scanned=0;
+const mx=x=>(x+38.5)*3,mz=z=>(z+28.5)*3;
+function drawPlan(){
+ plan.width=231;plan.height=171;const g=plan.getContext('2d');g.fillStyle='#12161d';g.fillRect(0,0,231,171);
+ for(const [x,z,w,d,y,h,type] of map){g.fillStyle=type==='ground'?'#46505f':y<0?'#2a3140':h<2?'#7d8899':'#c3ccd9';g.fillRect(mx(x-w/2),mz(z-d/2),w*3,d*3)}
+}
+function radar(now){
+ // противник засвечивается, только если он в кадре и не закрыт стеной или дымом
+ if(now-scanned>100){scanned=now;
+  if(st.hp>0&&+$('flash').style.opacity<.5)others.forEach((o,k)=>{
+   if(o.team===myTeam||!o.visible)return;
+   for(const h of o.duck?[1.15,.6]:[1.62,1]){
+    const t=o.position.clone();t.y+=h;const s=t.clone().project(cam);
+    if(Math.abs(s.x)>1||Math.abs(s.y)>1||s.z>1)continue;
+    const to=t.sub(cam.position),d=to.length();
+    if(!new T.Raycaster(cam.position,to.normalize(),0,d).intersectObjects([...meshes,...smokes.children],true).length){seen.set(k,{x:o.position.x,z:o.position.z,t:now});break}
+   }
+  });
+ }
+ mini.clearRect(0,0,231,171);mini.drawImage(plan,0,0);
+ const col=['#ff6b5e','#5eb0ff'],dot=(x,z,c)=>{mini.fillStyle=c;mini.beginPath();mini.arc(mx(x),mz(z),3.5,0,7);mini.fill()};
+ mini.font='bold 14px sans-serif';mini.textAlign='center';
+ sites.forEach((q,i)=>{mini.fillStyle=i?'#4fbf8a':'#d9a23b';mini.fillText('AB'[i],mx(q[0]),mz(q[2])+5)});
+ for(const p of st.players)if(p.team===myTeam&&p.id!==id&&p.hp>0)dot(p.pos[0],p.pos[2],col[myTeam]);
+ seen.forEach((s,k)=>{const a=1-(now-s.t)/4000;if(a<=0||!others.get(k)?.visible)return seen.delete(k);mini.globalAlpha=a;dot(s.x,s.z,col[1-myTeam]);mini.globalAlpha=1});
+ const q=st.b.planted||(myTeam===0&&st.b.items.bomb);
+ if(q){mini.fillStyle='#ffd400';mini.fillRect(mx(q[0])-3,mz(q[2])-3,6,6)}
+ if(st.hp>0){mini.save();mini.translate(mx(pos.x),mz(pos.z));mini.rotate(-yaw);mini.fillStyle='#fff';mini.beginPath();mini.moveTo(0,-7);mini.lineTo(5,5);mini.lineTo(-5,5);mini.fill();mini.restore()}
+}
+function nextNade(){const from=KINDS.indexOf(gk)+(weapon==='nade'?1:0);for(let i=0;i<3;i++){const k=KINDS[(from+i)%3];if(st?.nades[k]){gk=k;return equip('nade')}}}
+function boom(k,[x,y,z]){
+ const [v,p]=at(x,z);
+ if(k==='frag'){noise(.7,500,.7*v,p);tone(90,30,.5,.6*v,p);const b=ball(scene,[x,y,z],2,'#ff9a2a');setTimeout(()=>scene.remove(b),150)}
+ if(k==='smoke'){noise(1.5,3000,.15*v,p);const c=new T.Group();for(let i=0;i<10;i++)ball(c,[x+Math.cos(i*.7)*(i?2:0),y+.7+i%3*.6,z+Math.sin(i*.7)*(i?2:0)],1.8,'#b9bec4');smokes.add(c);setTimeout(()=>smokes.remove(c),15000)}
+ if(k==='flash'){
+  noise(.25,6000,.4*v,p);
+  const to=new T.Vector3(x,y,z).sub(cam.position),d=to.length();to.normalize();
+  if(!st||st.hp<=0||d>30||new T.Raycaster(cam.position,to,0,d).intersectObjects([...meshes,...smokes.children],true).length)return;
+  const s=(cam.getWorldDirection(new T.Vector3()).dot(to)>.3?1:.35)*(1-d/35),f=$('flash');
+  f.style.transition='none';f.style.opacity=Math.min(1,s*1.5);setTimeout(()=>{f.style.transition='opacity 2s';f.style.opacity=0},s*1800);
+ }
+}
 const bombMesh=new T.Group(),kitMesh=new T.Group(),quiet=()=>!!(keys.ShiftLeft||keys.ShiftRight);
 box(bombMesh,.6,.25,.4,0,.13,0,'#2b2f36');box(bombMesh,.1,.08,.1,.15,.29,0,'#ff2a1a');
 box(kitMesh,.5,.3,.3,0,.15,0,'#2f7fd6');box(kitMesh,.3,.06,.06,0,.34,0,'#eee');
 bombMesh.visible=kitMesh.visible=false;scene.add(bombMesh,kitMesh);
 setInterval(()=>{const q=st?.b.planted;if(q&&st.phase==='live'){const [v,p]=at(q[0],q[2]);tone(1200,1200,.08,.25*v,p)}},1000);
-const names={rifle:'Автомат',pistol:'Пистолет',knife:'Нож'},teams=['Красные','Синие'];
+const names={nade:'Граната',frag:'Осколочная',smoke:'Дымовая',flash:'Ослепляющая',rifle:'Автомат',pistol:'Пистолет',knife:'Нож'},teams=['Красные','Синие'];
 const send=m=>ws?.readyState===1&&ws.send(JSON.stringify(m));
 function equip(w){weapon=w;if(view)cam.remove(view);view=gun(w);view.position.set(.25,-.22,-.45);cam.add(view)}
 $('nick').oninput=()=>$('err').textContent='';
@@ -128,21 +175,23 @@ $('play').onclick=()=>{
  ws.onmessage=e=>on(JSON.parse(e.data));
  ws.onclose=()=>{if(sock===ws&&!done){menu();$('err').textContent='Нет связи с сервером. Обновите страницу и попробуйте снова.'}};
 };
-function menu(){st=null;bombMesh.visible=kitMesh.visible=false;ambient();document.exitPointerLock();$('menu').hidden=false;$('hud').hidden=$('board').hidden=$('pause').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
+function menu(){st=null;flying.clear();loot.clear();smokes.clear();bombMesh.visible=kitMesh.visible=false;ambient();document.exitPointerLock();$('menu').hidden=false;$('hud').hidden=$('board').hidden=$('pause').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
 const table=list=>'<table><tr><th>Игрок<th>Убийства<th>Смерти<th>Урон</tr>'+[...list].sort((a,b)=>a.team-b.team||b.k-a.k).map(p=>`<tr class="t${p.team}"><td>${p.name}<td>${p.k}<td>${p.d}<td>${p.dmg??'—'}`).join('')+'</table>';
 function on(m){
  if(m.t==='joined'){id=m.id;myTeam=m.team;$('menu').hidden=true;$('hud').hidden=false;$('err').textContent='';equip('rifle');
-  meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme);ambient(m.map.theme);site=m.map.site;if(m.map.site)box(deco,6,.03,6,m.map.site[0],.02,m.map.site[2],'#d9a23b');
+  meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme);drawPlan();ambient(m.map.theme);sites=m.map.sites||[];sites.forEach((q,i)=>box(deco,6,.03,6,q[0],.02,q[2],i?'#4fbf8a':'#d9a23b'));
   for(const [x,z,w,d,y,h,type] of map)meshes.push(box(scene,w,h,d,x,y+h/2,z,0,type==='ground'?tex(m.map.theme==='warehouse'?'floor':'road',w/3,d/3):tex(type,Math.max(w,d)/2,h/2)));
   pos.set(0,12,18);yaw=0;pitch=-.6}
- if(m.t==='spawn'){pos.set(...m.pos);yaw=m.yaw;pitch=0;vy=0;myTeam=m.team;$('board').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
+ if(m.t==='spawn'){pos.set(...m.pos);yaw=m.yaw;duck=false;smokes.clear();seen.clear();pitch=0;vy=0;myTeam=m.team;$('board').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
  if(m.t==='fix')pos.set(...m.pos);
  if(m.t==='shot')shotSound(m.w,m.from);
+ if(m.t==='boom')boom(m.k,m.pos);
+ if(m.t==='state'){flying.clear();loot.clear();m.fly.forEach(p=>ball(flying,p,.14,'#3c5a24'));m.drops.forEach(o=>ball(loot,[o.pos[0],o.pos[1]+.2,o.pos[2]],.2,COL[o.k]));if(weapon==='nade'&&!m.nades[gk])equip('rifle')}
  if(m.t==='sfx')hop(m.s,m.pos[0],m.pos[2]);
  if(m.t==='state'){if(m.reloading&&!st?.reloading){noise(.06,2500,.12);setTimeout(()=>noise(.08,1500,.14),350)}st=m;
   for(const p of m.players){if(p.id===id)continue;let o=others.get(p.id);
    if(!o){o=soldier(p);o.position.set(...p.pos);others.set(p.id,o)}
-   o.goal=new T.Vector3(...p.pos);o.quiet=p.quiet;o.rotation.y=p.yaw;o.visible=p.hp>0;
+   o.goal=new T.Vector3(...p.pos);o.quiet=p.quiet;o.team=p.team;o.duck=p.duck;o.legs.scale.y=p.duck?.35:1;o.up.position.y=p.duck?-.45:0;o.tag.position.y=p.duck?1.85:2.3;o.rotation.y=p.yaw;o.visible=p.hp>0;
    if(o.w!==p.w){o.w=p.w;o.hand.clear();o.hand.add(gun(p.w))}}
   others.forEach((o,k)=>{if(!m.players.some(p=>p.id===k)){scene.remove(o);others.delete(k)}});
   for(const [o,q] of [[bombMesh,m.b.planted||m.b.items.bomb],[kitMesh,m.b.items.kit]]){o.visible=!!q;if(q)o.position.set(...q)}
@@ -169,18 +218,19 @@ $('quit').onclick=()=>{done=true;ws.close();menu();window.close();$('err').textC
 onmousemove=e=>{if(document.pointerLockElement){yaw-=e.movementX*.0022;pitch=Math.max(-1.5,Math.min(1.5,pitch-e.movementY*.0022))}};
 function shoot(){
  const d=cam.getWorldDirection(new T.Vector3()),now=performance.now();
- if(now-last<{rifle:100,pistol:300,knife:550}[weapon]||st.phase!=='live'||st.hp<=0)return;
- last=now;if(weapon!=='knife'&&(st.reloading||!st.ammo[weapon]))return send({t:'reload'});
+ if(now-last<{rifle:100,pistol:300,knife:550,nade:800}[weapon]||st.phase!=='live'||st.hp<=0)return;
+ last=now;if(weapon==='nade'){if(!st.nades[gk])return}else if(weapon!=='knife'&&(st.reloading||!st.ammo[weapon]))return send({t:'reload'});
  send({t:'fire',d:d.toArray()});view.position.z=weapon==='knife'?-.75:-.38;
 }
 onmousedown=e=>{if(e.button===0&&document.pointerLockElement&&st){down=true;shoot()}};onmouseup=()=>down=false;
 onkeydown=e=>{if(!st)return;if(e.code==='Escape'){e.preventDefault();return pause()}if(!$('pause').hidden)return;keys[e.code]=true;if(e.code==='Tab'){e.preventDefault();$('board').innerHTML=table(st.players);$('board').hidden=false}
- const w={Digit1:'rifle',Digit2:'pistol',Digit3:'knife'}[e.code];if(w)equip(w);if(e.code==='KeyR')send({t:'reload'})};
+ const w={Digit1:'rifle',Digit2:'pistol',Digit3:'knife'}[e.code];if(w)equip(w);if(e.code==='Digit4'&&!e.repeat)nextNade();if(e.code==='KeyR')send({t:'reload'})};
 onkeyup=e=>{keys[e.code]=false;if(e.code==='Tab'&&st&&st.phase!=='end')$('board').hidden=true};
 onblur=()=>{down=false;for(const k in keys)keys[k]=false};
-const hits=(x,y,z)=>map.find(([bx,bz,w,d,by,h])=>Math.abs(x-bx)<w/2+.35&&Math.abs(z-bz)<d/2+.35&&y<by+h-.001&&y+1.8>by);
+const hits=(x,y,z,t=duck?1.2:1.8)=>map.find(([bx,bz,w,d,by,h])=>Math.abs(x-bx)<w/2+.35&&Math.abs(z-bz)<d/2+.35&&y<by+h-.001&&y+t>by);
 function move(dt){
- const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),n=Math.hypot(f,s)||1,v=(weapon==='knife'?7.5:6)*(quiet()?.5:1)*dt/n;
+ duck=!!keys.KeyC||duck&&!!hits(pos.x,pos.y,pos.z,1.8);
+ const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),n=Math.hypot(f,s)||1,v=(weapon==='knife'?7.5:6)*(quiet()||duck?.5:1)*dt/n;
  const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)*v,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v;
  for(const [ax,delta] of [['x',dx],['z',dz]]){
   const p=pos.clone();p[ax]+=delta;const b=hits(p.x,p.y,p.z);
@@ -195,28 +245,29 @@ R.setAnimationLoop(now=>{
  const dt=Math.min((now-prev)/1000,.05);prev=now;
  if(st){
   const alive=st.hp>0,waiting=st.phase==='wait';
-  if(alive&&st.phase!=='freeze'){move(dt);if(ground&&!quiet())steps(me,pos)}
+  if(alive&&st.phase!=='freeze'){move(dt);if(ground&&!quiet()&&!duck)steps(me,pos)}
   if(down&&weapon==='rifle')shoot();
   // после смерти смотрим глазами живого союзника
   const mate=!alive&&!waiting&&st.players.find(p=>p.team===myTeam&&p.hp>0&&p.id!==id);
   if(mate){cam.position.set(mate.pos[0],mate.pos[1]+2.6,mate.pos[2]);cam.rotation.set(-.25,mate.yaw,0)}
-  else{cam.position.set(pos.x,pos.y+(waiting?0:1.6),pos.z);cam.rotation.set(pitch,yaw,0)}
+  else{cam.position.set(pos.x,pos.y+(waiting?0:duck?1.05:1.6),pos.z);cam.rotation.set(pitch,yaw,0)}
   view.visible=alive;view.position.z+=(-.45-view.position.z)*.2;
   others.forEach(o=>{o.position.lerp(o.goal,.3);if(o.visible&&!o.quiet)steps(o,o.position)});
-  if(alive&&now-sent>50){sent=now;send({t:'pos',p:pos.toArray(),yaw,w:weapon,use:!!keys.KeyE,q:quiet()})}
+  if(alive&&now-sent>50){sent=now;send({t:'pos',p:pos.toArray(),yaw,w:weapon,use:!!keys.KeyE,q:quiet()||duck,c:duck,g:gk})}
   const n=t=>st.players.filter(p=>p.team===t&&p.hp>0).length,time=`${st.time/60|0}:${String(st.time%60).padStart(2,'0')}`;
-  $('top').innerHTML=`<span class="t0">Красные ${st.score[0]} (живы ${n(0)})</span> &nbsp;${st.b.planted?'💣 ':''}${time}&nbsp; <span class="t1">${st.score[1]} Синие (живы ${n(1)})</span><br><small>Раунд ${st.round}/10. Вы за команду: ${teams[myTeam]}</small>`;
+  $('top').innerHTML=`<span class="t0">Красные ${st.score[0]} (живы ${n(0)})</span> &nbsp;${st.b.planted?'💣 ':''}${time}&nbsp; <span class="t1">${st.score[1]} Синие (живы ${n(1)})</span><br><small>Раунд ${st.round}/${st.total}. Вы за команду: ${teams[myTeam]}</small>`;
   $('cr').style.fontSize=24+st.spread*500+'px';
   $('hp').textContent=waiting?'':'♥ '+st.hp+(st.b.mine?' 💣':'')+(st.b.kit?' 🧰':'');
-  $('am').textContent=names[weapon]+(weapon==='knife'?'':' '+(st.reloading?'перезарядка':st.ammo[weapon]+' / '+st.res[weapon]));
+  $('am').textContent=(weapon==='nade'?names[gk]:names[weapon]+(weapon==='knife'?'':' '+(st.reloading?'перезарядка':st.ammo[weapon]+' / '+st.res[weapon])))+' | 4: '+(KINDS.filter(k=>st.nades[k]).map(k=>names[k]).join(', ')||'нет гранат');
   $('msg').textContent=waiting?(st.time?'Матч начнётся через '+st.time:'Поиск игроков: '+st.players.length):st.phase==='freeze'?'Приготовьтесь':!alive?'Вы выбыли, ждите следующий раунд':!document.pointerLockElement?'Щёлкните, чтобы играть':'';
  }
  if(st&&st.hp>0&&st.phase==='live'){
   const b=st.b,near=(q,d)=>q&&Math.hypot(q[0]-pos.x,q[1]-pos.y,q[2]-pos.z)<d;
-  const can=myTeam?near(b.planted,2):b.mine&&!b.planted&&near(site,3.5);
+  const can=myTeam?near(b.planted,2):b.mine&&!b.planted&&sites.some(q=>near(q,3.5));
   if(b.prog)$('msg').textContent=(myTeam?'Разминирование ':'Установка ')+Math.min(99,b.prog*100|0)+'%';
   else if(can)$('msg').textContent='Удерживайте E';
  }
+ if(st?.b)radar(now);
  R.render(scene,cam);
 });
 </script></html>
