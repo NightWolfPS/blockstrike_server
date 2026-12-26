@@ -172,17 +172,29 @@ function enter(p,u,token){
  const old=online.get(u.id);if(old){leave(old);old.ws.close()}
  online.set(u.id,p);p.uid=u.id;p.name=u.nick;p.session=token;send(p,{t:'user',nick:u.nick,token});
 }
+// лимиты по IP: 10 неудачных попыток в минуту и 10 новых аккаунтов в час; удачный вход лимит не расходует
+// место занимается заранее, чтобы пачка одновременных запросов не обошла лимит
+function take(key,max,ms){
+ const now=Date.now();let t=tries.get(key);
+ if(!t||now>t.until)tries.set(key,t={n:0,until:now+ms});
+ if(t.n>=max)return null;
+ t.n++;return()=>{t.n--};
+}
+setInterval(()=>{for(const [key,t] of tries)if(Date.now()>t.until)tries.delete(key)},60000);
+// за прокси настоящий адрес игрока: последняя запись X-Forwarded-For, её дописывает сам прокси
+const ipOf=req=>(process.env.TRUST_PROXY==='1'&&String(req.headers['x-forwarded-for']||'').split(',').pop().trim())||req.socket.remoteAddress;
 async function auth(p,m){
  if(p.busy||p.uid)return;
- const now=Date.now(),t=tries.get(p.ip)||{n:0,until:0};
- if(now>t.until){t.n=0;t.until=now+60000}
- tries.set(p.ip,t);
- if(++t.n>10)return send(p,{t:'err',text:'Слишком много попыток, подождите минуту'});
+ const failed=take('f'+p.ip,10,60000);
+ if(!failed)return send(p,{t:'err',text:'Слишком много неудачных попыток, подождите минуту'});
+ const created=m.t==='register'&&take('r'+p.ip,10,3600000);
+ if(m.t==='register'&&!created){failed();return send(p,{t:'err',text:'С вашего адреса создано слишком много аккаунтов, попробуйте через час'})}
  p.busy=true;
  try{
   const u=await db[m.t](m);
+  failed();
   if(p.ws.readyState===1)enter(p,u,db.createSession(u.id));
- }catch(e){report(p,e)}
+ }catch(e){if(created)created();report(p,e)}
  p.busy=false;
 }
 function endRound(r,win,why){
@@ -298,7 +310,7 @@ setInterval(()=>{
 },50);
 const server=http.createServer((q,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');fs.createReadStream(__dirname+'/public/index.html').pipe(res)});
 new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
- const p={ws,id:nextId++,room:null,ip:req.socket.remoteAddress,ping:0};
+ const p={ws,id:nextId++,room:null,ip:ipOf(req),ping:0};
  const timer=setInterval(()=>ws.readyState===1&&ws.ping(String(Date.now())),2000);
  ws.on('pong',data=>p.ping=Date.now()-Number(data.toString()));
  ws.on('close',()=>clearInterval(timer));
@@ -348,4 +360,4 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
  });
  ws.on('close',()=>{leave(p);if(online.get(p.uid)===p)online.delete(p.uid)});
 });
-server.listen(PORT,()=>console.log('Сервер: http://localhost:'+PORT));
+server.listen(PORT,process.env.HOST||undefined,()=>console.log('Сервер: http://localhost:'+PORT));
