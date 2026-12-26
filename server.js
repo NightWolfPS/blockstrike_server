@@ -1,11 +1,11 @@
-const http=require('http'),fs=require('fs'),{WebSocketServer}=require('ws');
+const db=require('./db'),http=require('http'),fs=require('fs'),{WebSocketServer}=require('ws');
 const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10,ROUNDS=10;
 // [x,z,ширина,глубина,низ,высота,тип]; клетка сетки 4x4
 // # здание, o O ящики, h барьер, P платформа, B платформа с баррикадой, > < лестницы, ( = ) тоннель под землёй
 function build(rows,wall){
  const out=[[-38,0,1,57,0,6,wall],[38,0,1,57,0,6,wall],[0,-28,77,1,0,6,wall],[0,28,77,1,0,6,wall]];
  rows.forEach((row,j)=>{const z=-26+4*j;
-  for(const [re,y,h,t] of [[/[^(=)]+/g,-3,3,'ground'],[/#+/g,0,5,wall]])for(const m of row.matchAll(re))out.push([-38+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
+  for(const [re,y,h,t] of [[/[^()=AQ]+/g,-3,3,'ground'],[/#+/g,0,5,wall]])for(const m of row.matchAll(re))out.push([-38+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
   [...row].forEach((c,i)=>{const x=-36+4*i,add=(...b)=>out.push(b);
    if(c==='o')add(x,z,2,2,0,1.3,'crate');
    if(c==='O')add(x,z,3,3,0,2.4,'crate');
@@ -15,15 +15,24 @@ function build(rows,wall){
    if(c==='>'||c==='<')for(let k=0;k<3;k++)add(x+(c==='>'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,.5*(k+1),'concrete');
    if(c==='('||c===')')for(let k=0;k<5;k++)add(x+(c===')'?1:-1)*((k+.5)*.8-2),z,.8,4,-3,.5*(k+1),'concrete');
    if(c==='=')add(x,z,4,4,-.4,.4,'metal');
+   if(c==='Q'){add(x,z,4,4,-.4,.4,'metal');add(x+1.1,z+1.1,1.4,1.4,-3,1.2,'crate')}
+   if(c==='A')for(let k=0;k<5;k++)add(x,z+2-(k+.5)*.8,4,.8,-3,.5*(k+1),'concrete');
+   if(c==='}'||c==='{')for(let k=0;k<3;k++)add(x+(c==='}'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,1.5+1.3*(k+1)/3,'concrete');
+   if(c==='H'||c==='K')add(x,z,4,4,0,2.8,'concrete');
+   if(c==='K')add(x,z-1.75,4,.5,2.8,1.1,'crate');
+   if(c==='_')add(x,z,4,4,2.5,.3,'deck');
   });
  });
  return out;
 }
-const quarter=['..o......#......o..','...>BB<..#..###....','.............o..o..','..##..h..O..#......','####..###.###..####','......#.....o......','....o...>P<...#....','....#...>P<...o....','......o.....#......','####..###.###..####','......#..O..h..##..','..o..o.............','....(=======)......','..o......#......o..'];
-const half=['......o....o.......','..##....(===)..##..','..##..o.......o##..','....O...h.#.h...O..','##..####...####..##','......#..o..#......','....o...(=)...o....'];
-const oasis=['....o....##..o>BB<.','..........#....o...','..O...h.....o....h.','......o..#...o..o..','###..#####..####..#','....o.....#....#...','......>P<...o......','.......h...#....o..','....#.....o....#...','##..####..###..#.##','......##.....o.....','..(===).#..O..o....','.....o..#....h...o.','..o.............O..'];
-const MAPS=[{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0;
-const BOMB={theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')};
+const quarter=['..o......#......o..','...>BB<..#..###....','.............o..o..','..##..h..O..#......','####..###.###..####','......#.....o......','....o...>P<...#....','....#...>P<...o....','......o.....#......','####..###.###..####','......#..A..h..##..','..o..o...=..Q......','..(============)...','..o..Q...#..Q...o..'];
+const half=['......o....o.......','..##..(=====)..##..','..##..oQ...Q..o##..','....O...h.#.h...O..','##..####...####..##','......#.Q=..#......','....o..(===)..o....'];
+const oasis=['....o....##..o>BB<.','..........#....o...','..O...h.....o....h.','......o..#...o..o..','###..#####..####..#','....o.....#....#...','......>P<...o......','.......h...#....o..','....#.....o....#...','##..####..###..#.##','...A..##.....o.....','..(========)..o....','.....Q..#....h...o.','..o.............O..'];
+// асимметричная карта: мостки сверху, извилистые тоннели с закутками снизу
+const catacombs=['....o.....#....o...','..##...>}H__H{<....','..##..o...##....o..','......#...#...h....','###..##A.###..##..#','....o..=....#......','...o..Q=..>}K{<.o..','.......=..#....#...','.....#.=====Q......','##..###..#.=.##..##','....o.....Q=...o...','..(=========)..o...','...Q...Q...#..h....','..o.....#.....O..o.'];
+const MAPS=[{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0,bombNo=0;
+const BOMBS=[{theme:'bomb',sites:[[16,0,-14],[16,0,18]],boxes:build(catacombs,'brick')},{theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')}];
+const SPAWNS=[-36,-32].flatMap(x=>[-6,-2,2,6].map(z=>[x,z]));
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 // бомба и набор выпадают вперёд по взгляду, но не внутрь стен
 function spot(r,p){
@@ -67,7 +76,7 @@ const ammo=()=>({rifle:30,pistol:12});
 
 function join(p,mode){
  let r=[...rooms].find(r=>r.mode===mode&&r.players.length<MAX);
- if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMB:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
+ if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%2]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
  p.team=team(r,0).length<=team(r,1).length?0:1;
  Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'rifle',ammo:ammo(),res:RES(),next:0,rel:0,bloom:0,shot:0,walk:0,nades:{}});
  r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map});
@@ -78,20 +87,42 @@ function startRound(r){
  // выравниваем команды
  for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1)team(r,t).pop().team=1-t;
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+3000;
- const n=[0,0];
+ const free=[0,1].map(t=>SPAWNS.map(([x,z])=>[t?-x:x,0,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
-  const i=n[p.team]++;
-  Object.assign(p,{bomb:false,kit:false,duck:false,nades:{frag:1,smoke:1,flash:1},since:0,use:false,hp:100,pos:[p.team?34:-34,0,(i-2)*3],yaw:p.team?Math.PI/2:-Math.PI/2,ammo:ammo(),res:RES(),rel:0,bloom:0,moved:Date.now()});
+  Object.assign(p,{bomb:false,kit:false,duck:false,nades:{frag:1,smoke:1,flash:1},since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,ammo:ammo(),res:RES(),rel:0,bloom:0,moved:Date.now()});
   send(p,{t:'spawn',pos:p.pos,yaw:p.yaw,team:p.team});
  }
  if(r.mode==='bomb')for(const [k,t] of [['bomb',0],['kit',1]]){const l=team(r,t);if(l.length)l[Math.random()*l.length|0][k]=true}
+}
+const online=new Map(),tries=new Map();
+function save(p,result){
+ db.addTime(p.uid,(Date.now()-p.joined)/1000);
+ if(p.room.round>0)db.addMatch(p.uid,p.room.mode,result,p.k,p.d,p.dmg);
+}
+function leave(p){const r=p.room;if(!r)return;save(p,'left');drop(r,p);r.players=r.players.filter(q=>q!==p);p.room=null}
+function report(p,e){if(!e.expected)console.error(e);send(p,{t:'err',text:e.expected?e.message:'Ошибка сервера'})}
+async function auth(p,m){
+ if(p.busy||p.uid)return;
+ const now=Date.now(),t=tries.get(p.ip)||{n:0,until:0};
+ if(now>t.until){t.n=0;t.until=now+60000}
+ tries.set(p.ip,t);
+ if(++t.n>10)return send(p,{t:'err',text:'Слишком много попыток, подождите минуту'});
+ p.busy=true;
+ try{
+  const u=await db[m.t](m);
+  if(p.ws.readyState===1){
+   const old=online.get(u.id);if(old){leave(old);old.ws.close()}
+   online.set(u.id,p);p.uid=u.id;p.name=u.nick;send(p,{t:'user',nick:u.nick});
+  }
+ }catch(e){report(p,e)}
+ p.busy=false;
 }
 function endRound(r,win,why){
  if(win>=0)r.score[win]++;
  if(r.mode==='bomb'&&r.round===6)why=(why?why+'. ':'')+'Дальше смена сторон';
  const final=r.round>=total(r)||!team(r,0).length||!team(r,1).length;
  all(r,{t:final?'matchEnd':'roundEnd',win,why,score:r.score,round:r.round,stats:stats(r)});
- if(final){rooms.delete(r);r.players.forEach(p=>p.room=null)}
+ if(final){rooms.delete(r);const [a,b]=r.score;for(const p of r.players){save(p,a===b?'draw':(a>b?0:1)===p.team?'win':'loss');p.room=null}r.players=[]}
  else{r.phase='end';r.until=Date.now()+6000}
 }
 // пересечение луча с коробкой
@@ -178,18 +209,26 @@ setInterval(()=>{
   for(const p of r.players){
    if(p.rel&&now>=p.rel){const k=p.relW,n=Math.min(W[k].mag-p.ammo[k],p.res[k]);p.ammo[k]+=n;p.res[k]-=n;p.rel=0}
    send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops,total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,ammo:p.ammo,res:p.res,spread:spread(p,now),reloading:!!p.rel,
-    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w,quiet:q.quiet,duck:q.duck,k:q.k,d:q.d}))});
+    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w,quiet:q.quiet,duck:q.duck,k:q.k,dmg:q.dmg,d:q.d}))});
   }
  }
 },50);
 const server=http.createServer((q,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');fs.createReadStream(__dirname+'/public/index.html').pipe(res)});
-new WebSocketServer({server,maxPayload:2048}).on('connection',ws=>{
- const p={ws,id:nextId++,room:null};
+new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
+ const p={ws,id:nextId++,room:null,ip:req.socket.remoteAddress};
  ws.on('error',()=>{});
  ws.on('message',raw=>{
   let m;try{m=JSON.parse(raw)}catch{return}
   if(!m)return;
-  if(m.t==='join'&&!p.room){p.name=String(m.name).replace(/[<>&"]/g,'').trim().slice(0,16)||'Игрок'+p.id;return join(p,m.mode==='bomb'?'bomb':'tdm')}
+  if(m.t==='login'||m.t==='register')return auth(p,m);
+  if(!p.uid)return;
+  if(m.t==='join'){if(!p.room){p.joined=Date.now();join(p,m.mode==='bomb'?'bomb':'tdm')}return}
+  if(m.t==='leave')return leave(p);
+  if(m.t==='profile')return send(p,{t:'profile',...db.profile(p.uid)});
+  if(m.t==='rename'&&!p.room){
+   try{p.name=db.rename(p.uid,m.nick);send(p,{t:'renamed',nick:p.name})}catch(e){report(p,e)}
+   return;
+  }
   const r=p.room;if(!r)return;
   if(m.t==='pos'&&p.hp>0&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){
    const now=Date.now(),lim=(now-p.moved)/1000*10+1;
@@ -205,6 +244,6 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',ws=>{
   if(m.t==='fire')fire(p,m.d);
   if(m.t==='reload'&&W[p.w].mag&&!p.rel&&p.ammo[p.w]<W[p.w].mag&&p.res[p.w]>0){p.rel=Date.now()+W[p.w].reload;p.relW=p.w}
  });
- ws.on('close',()=>{const r=p.room;if(r){drop(r,p);r.players=r.players.filter(q=>q!==p)}});
+ ws.on('close',()=>{leave(p);if(online.get(p.uid)===p)online.delete(p.uid)});
 });
 server.listen(PORT,()=>console.log('Сервер: http://localhost:'+PORT));
