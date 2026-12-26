@@ -291,7 +291,7 @@ $('play').onclick=()=>{audio();done=false;say('');connect({t:'join',mode:$('mode
 $('prof').onclick=()=>send({t:'profile'});
 $('logout').onclick=()=>{send({t:'logout'});remember();const s=ws;ws=null;s.close();user=null;menu()};
 function showProfile(m){
- const avg=v=>m.n?(v/m.n).toFixed(1):'0',MODE={tdm:'Командный бой',bomb:'Закладка бомбы'},END={win:'Победа',loss:'Поражение',draw:'Ничья',left:'Вышел'};
+ const avg=v=>m.n?(v/m.n).toFixed(1):'0',MODE={tdm:'Командный бой',bomb:'Закладка бомбы'},END={win:'Победа',loss:'Поражение',draw:'Ничья',left:'Вышел',stop:'Прерван'};
  $('profile').innerHTML=`<h2>${user}</h2><p>Часов в игре: ${(m.seconds/3600).toFixed(2)}<br>Матчей: ${m.n}<br>Убийств: ${m.k}, смертей: ${m.d}<br>Средний урон за матч: ${avg(m.dmg)}<br>Средний K/D: ${(m.k/(m.d||1)).toFixed(2)}<br>Убийств за матч в среднем: ${avg(m.k)}<br>Любимый режим: ${MODE[m.fav]||'—'}</p><h3>Последние 10 матчей</h3><table><tr><th>Дата<th>Режим<th>Итог<th>У / С<th>Урон</tr>${m.last.map(x=>`<tr><td>${new Date(x.at).toLocaleDateString('ru')}<td>${MODE[x.mode]}<td>${END[x.result]}<td>${x.k} / ${x.d}<td>${x.dmg}`).join('')}</table><button id="pback">Назад</button>`;
  $('menu').hidden=true;$('profile').hidden=false;$('pback').onclick=menu;
 }

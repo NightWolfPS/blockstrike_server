@@ -156,7 +156,7 @@ function startRound(r){
  const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z])=>[x,0,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
   loadout(r,p);
-  Object.assign(p,{bomb:false,kit:false,duck:false,since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,rel:0,bloom:0,moved:Date.now()});
+  Object.assign(p,{bomb:false,kit:false,duck:false,since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,rel:0,bloom:0,moved:Date.now(),budget:1});
   send(p,{t:'spawn',pos:p.pos,yaw:p.yaw,team:p.team});
  }
  if(r.mode==='bomb')for(const [k,t] of [['bomb',0],['kit',1]]){const l=team(r,t);if(l.length)l[Math.random()*l.length|0][k]=true}
@@ -222,7 +222,7 @@ function ray(o,d,min,max){
 function fire(p,d){
  const r=p.room,now=Date.now(),it=p.inv[p.w],g=it&&G[it.id];
  const w=p.w==='knife'?{dmg:55,rate:550,range:2.5}:p.w==='nade'?{rate:800}:g;
- if(!w||r.phase!=='live'||p.hp<=0||now<p.next||now<p.rel||!Array.isArray(d))return;
+ if(!w||r.phase!=='live'||p.hp<=0||now<p.next||now<p.rel||!Array.isArray(d)||d.length!==3||!d.every(Number.isFinite))return;
  const len=Math.hypot(...d);if(!(len>0))return;d=d.map(v=>v/len);
  if(g){if(it.mag<=0)return;it.mag--}
  p.next=now+w.rate-25;
@@ -308,14 +308,14 @@ setInterval(()=>{
   }
  }
 },50);
-const server=http.createServer((q,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');fs.createReadStream(__dirname+'/public/index.html').pipe(res)});
+const server=http.createServer((q,res)=>fs.readFile(__dirname+'/public/index.html',(e,html)=>{res.writeHead(e?500:200,{'Content-Type':'text/html; charset=utf-8'});res.end(e?'Не найден public/index.html':html)}));
 new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
  const p={ws,id:nextId++,room:null,ip:ipOf(req),ping:0};
  const timer=setInterval(()=>ws.readyState===1&&ws.ping(String(Date.now())),2000);
  ws.on('pong',data=>p.ping=Date.now()-Number(data.toString()));
  ws.on('close',()=>clearInterval(timer));
  ws.on('error',()=>{});
- ws.on('message',raw=>{
+ ws.on('message',raw=>{try{
   let m;try{m=JSON.parse(raw)}catch{return}
   if(!m)return;
   if(m.t==='login'||m.t==='register')return auth(p,m);
@@ -334,12 +334,12 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   }
   const r=p.room;if(!r)return;
   if(m.t==='pos'&&p.hp>0&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){
-   const now=Date.now(),lim=(now-p.moved)/1000*10+1;
+   const now=Date.now(),lim=Math.min(8,p.budget+(now-p.moved)/1000*10);
    p.yaw=+m.yaw||0;p.use=!!m.use;p.quiet=!!m.q;p.duck=!!m.c;if(['frag','smoke','flash'].includes(m.g))p.gk=m.g;p.scoped=!!m.z;if(['knife','nade','1','2'].includes(m.w)&&m.w!==p.w){p.w=m.w;p.rel=0}
    if(r.phase==='freeze')return;
    if(Math.hypot(m.p[0]-p.pos[0],m.p[2]-p.pos[2])>lim)return send(p,{t:'fix',pos:p.pos});
    if(Math.hypot(...m.p.map((v,i)=>v-p.pos[i]))>.05)p.walk=now;
-   p.pos=m.p;p.moved=now;
+   p.budget=lim-Math.hypot(m.p[0]-p.pos[0],m.p[2]-p.pos[2]);p.pos=m.p;p.moved=now;
   }
   if(m.t==='sfx'&&p.hp>0&&(m.s==='jump'||m.s==='land')&&!(Date.now()-p.sfx<150)){
    p.sfx=Date.now();r.players.forEach(q=>q!==p&&send(q,{t:'sfx',s:m.s,pos:p.pos}));
@@ -357,7 +357,12 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   }
   const it=p.inv?.[p.w];
   if(m.t==='reload'&&it&&!p.rel&&it.mag<G[it.id].mag&&it.res>0){p.rel=Date.now()+G[it.id].reload;p.relW=p.w}
- });
+ }catch(e){console.error('Плохое сообщение:',e.message)}});
  ws.on('close',()=>{leave(p);if(online.get(p.uid)===p)online.delete(p.uid)});
 });
 server.listen(PORT,process.env.HOST||undefined,()=>console.log('Сервер: http://localhost:'+PORT));
+// при остановке сервера записываем время и статистику идущих матчей
+for(const sig of ['SIGINT','SIGTERM'])process.once(sig,()=>{
+ for(const r of rooms)for(const p of r.players)try{save(p,'stop')}catch(e){console.error(e)}
+ process.exit(0);
+});
