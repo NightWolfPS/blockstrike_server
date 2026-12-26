@@ -53,7 +53,7 @@ function cyl(parent,r,l,color,x,y,z,along){const m=part(parent,cylGeo,color,x,y,
 function orb(parent,r,color,x,y,z,geo=sph){const m=part(parent,geo,color,x,y,z);m.scale.setScalar(r);return m}
 function limb(parent,r,color,a,b){const A=new T.Vector3(...a),d=new T.Vector3(...b).sub(A),m=cyl(parent,r,d.length(),color,0,0,0);m.position.copy(A).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());orb(parent,r,color,...b)}
 const deco=new T.Group();scene.add(deco);
-const TH={city:['#4f9be3','#cfe6f5','road'],warehouse:['#20252e','#3a414d','floor'],bomb:['#6ea6da','#f0cf9d','sand'],port:['#5f86ad','#cbd8e0','floor'],snow:['#7d9bc2','#e4ebf3','snow']};
+const TH={city:['#4f9be3','#cfe6f5','road'],warehouse:['#20252e','#3a414d','floor'],bomb:['#6ea6da','#f0cf9d','sand'],port:['#5f86ad','#cbd8e0','floor'],snow:['#7d9bc2','#e4ebf3','snow'],town:['#6aa9e0','#dbe8f0','floor'],dusk:['#3b4472','#f2a36e','floor']};
 function sky(a,b){const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,a);gr.addColorStop(.65,b);g.fillStyle=gr;g.fillRect(0,0,2,256);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t}
 function scenery(theme){
  const [a,b,base]=TH[theme];deco.clear();scene.background=sky(a,b);scene.fog.color.set(b);
@@ -71,6 +71,8 @@ function scenery(theme){
 // отделка объектов карты, на столкновения не влияет
 function trim(x,z,w,d,y,h,type,theme){
  const top=y+h,posts=(t,c)=>{for(const i of [-1,1])for(const j of [-1,1])box(deco,t,h+.02,t,x+i*(w/2-.03),y+h/2,z+j*(d/2-.03),c)};
+// разметка на дорогах
+ if(type==='road'){if(w>16)for(let i=x-w/2+1;i<x+w/2;i+=3)box(deco,1.4,.02,.18,i,.012,z,'#eeeeee');else box(deco,.18,.02,1.8,x,.012,z,'#eeeeee');return}
  if(type==='crate'){posts(.14,'#6b4a28');box(deco,w+.06,.1,d+.06,x,top-.04,z,'#7a5530');box(deco,w+.04,.1,d+.04,x,y+.06,z,'#7a5530')}
  else if(type==='container'||type==='rack'){const c=type==='rack'?'#2d4a6b':'#5e2620';posts(.22,c);box(deco,w+.16,.14,d+.16,x,top-.05,z,c)}
  else if(type!=='ground'&&y===0&&h>=4){box(deco,w+.3,.25,d+.3,x,top+.05,z,theme==='snow'?'#f4f8fc':'#5b5560');box(deco,w+.14,.5,d+.14,x,.25,z,'#6d6a68')}
@@ -160,7 +162,7 @@ const mini=$('mini').getContext('2d'),plan=document.createElement('canvas'),seen
 const mx=x=>(x+38.5)*3,mz=z=>(z+28.5)*3;
 function drawPlan(){
  plan.width=231;plan.height=171;const g=plan.getContext('2d');g.fillStyle='#12161d';g.fillRect(0,0,231,171);
- for(const [x,z,w,d,y,h,type] of map){g.fillStyle=type==='ground'?'#46505f':y<0?'#2a3140':h<2?'#7d8899':'#c3ccd9';g.fillRect(mx(x-w/2),mz(z-d/2),w*3,d*3)}
+ for(const [x,z,w,d,y,h,type] of map){g.fillStyle=type==='ground'?'#46505f':type==='road'?'#343c48':y<0?'#2a3140':h<2?'#7d8899':'#c3ccd9';g.fillRect(mx(x-w/2),mz(z-d/2),w*3,d*3)}
 }
 function radar(now){
  // противник засвечивается, только если он в кадре и не закрыт стеной или дымом
@@ -281,8 +283,13 @@ function on(m){
  if(m.t==='profile')return showProfile(m);
  if(m.t==='joined')playing=true;else if(!playing)return;
  if(m.t==='joined'){$('profile').hidden=true;id=m.id;myTeam=m.team;$('menu').hidden=true;$('hud').hidden=false;$('err').textContent='';guns=m.guns;mode=m.mode;prev1=null;equip('2');
-  meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme);drawPlan();ambient(m.map.theme);sites=m.map.sites||[];sites.forEach((q,i)=>box(deco,6,.03,6,q[0],.02,q[2],i?'#4fbf8a':'#d9a23b'));
-  for(const [x,z,w,d,y,h,type] of map)trim(x,z,w,d,y,h,type,m.map.theme),meshes.push(box(scene,w,h,d,x,y+h/2,z,0,type==='ground'?tex(TH[m.map.theme][2],w/3,d/3):tex(type,Math.max(w,d)/2,h/2)));
+  meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme);drawPlan();ambient(m.map.theme);sites=m.map.sites||[];
+  for(const [x1,z1,x2,z2] of m.map.gates){
+   const g=new T.Group(),len=Math.hypot(x2-x1,z2-z1);g.position.set((x1+x2)/2,0,(z1+z2)/2);g.rotation.y=Math.atan2(z1-z2,x2-x1);deco.add(g);
+   box(g,len,2.3,.3,0,1.25,0,'#8a5a36');for(const y of [.5,2.1])box(g,len,.18,.4,0,y,0,'#3a2c24');for(const s of [-1,1])box(g,.5,2.8,.5,s*len/2,1.4,0,'#55505a');
+  }sites.forEach((q,i)=>box(deco,6,.03,6,q[0],.02,q[2],i?'#4fbf8a':'#d9a23b'));
+  for(const [x,z,w,d,y,h,type] of map)trim(x,z,w,d,y,h,type,m.map.theme),meshes.push(box(scene,w,h,d,x,y+h/2,z,0,type==='ground'||type==='road'?tex(type==='road'?'road':TH[m.map.theme][2],w/3,d/3):tex(type,Math.max(w,d)/2,h/2)));
+  map.forEach((b,i)=>{if(b[6]==='gate')meshes[i].visible=false});
   pos.set(0,12,18);yaw=0;pitch=-.6}
  if(m.t==='spawn'){pick=true;$('shop').hidden=true;pos.set(...m.pos);yaw=m.yaw;duck=false;clearSmoke();seen.clear();pitch=0;vy=0;myTeam=m.team;$('board').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
  if(m.t==='fix')pos.set(...m.pos);

@@ -5,7 +5,7 @@ const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10,ROUNDS=10;
 function build(rows,wall){
  const out=[[-38,0,1,57,0,6,wall],[38,0,1,57,0,6,wall],[0,-28,77,1,0,6,wall],[0,28,77,1,0,6,wall]];
  rows.forEach((row,j)=>{const z=-26+4*j;
-  for(const [re,y,h,t] of [[/[^()=AQ]+/g,-3,3,'ground'],[/#+/g,0,5,wall]])for(const m of row.matchAll(re))out.push([-38+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
+  for(const [re,y,h,t] of [[/[^()=AQ:mM]+/g,-3,3,'ground'],[/[:mM]+/g,-3,3,'road'],[/#+/g,0,5,wall]])for(const m of row.matchAll(re))out.push([-38+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
   [...row].forEach((c,i)=>{const x=-36+4*i,add=(...b)=>out.push(b);
    if(c==='o')add(x,z,2,2,0,1.3,'crate');
    if(c==='O')add(x,z,3,3,0,2.4,'crate');
@@ -20,7 +20,12 @@ function build(rows,wall){
    if(c==='}'||c==='{')for(let k=0;k<3;k++)add(x+(c==='}'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,1.5+1.3*(k+1)/3,'concrete');
    if(c==='H'||c==='K')add(x,z,4,4,0,2.8,'concrete');
    if(c==='K')add(x,z-1.75,4,.5,2.8,1.1,'crate');
-   if(c==='_')add(x,z,4,4,2.5,.3,'deck');
+   if(c==='_'||c==='m'||c==='M')add(x,z,4,4,2.5,.3,'deck');
+   if(c==='M')add(x+1.2,z,1,1.2,2.8,1.1,'crate');
+   // проход сквозь здание
+   if(c==='Z'){for(const s of [-1,1])add(x+s*1.75,z,.5,4,0,2.6,wall);add(x,z,4,4,2.6,2.4,wall)}
+   // второй этаж с окнами, под ним можно пройти
+   if(c==='R'){add(x,z,4,4,2.5,.3,'deck');add(x,z,4,4,5,.4,wall);for(const s of [-1,1]){add(x,z+s*1.75,4,.5,2.8,1.1,wall);for(const t of [-1,1])add(x+t*1.75,z+s*1.75,.5,.5,0,2.5,wall)}}
   });
  });
  return out;
@@ -32,9 +37,29 @@ const oasis=['....o....##..o>BB<.','..........#....o...','..O...h.....o....h.','
 const catacombs=['....o.....#....o...','..##...>}H__H{<....','..##..o...##....o..','......#...#...h....','###..##A.###..##..#','....o..=....#......','...o..Q=..>}K{<.o..','.......=..#....#...','.....#.=====Q......','##..###..#.=.##..##','....o.....Q=...o...','..(=========)..o...','...Q...Q...#..h....','..o.....#.....O..o.'];
 const port=['..o.....O.O.....o..','...##....h....##...','......>}H__H{<.....','..O...##...##...O..','#..####..#..####..#','....o....O....o....','......##.>P<.##....'];
 const snow=['...o......##....o..','.....##......O.....','..h..##..>BB<...o..','......o....#.......','##..####.####..####','....o.....o...#....','.......##...>P<....','....#..##.......o..','....#......o..#....','###..##.####..#..##','.......A...o.......','..(========)..O....','.....Q.....#..h....','..o......#......o..'];
-const MAPS=[{theme:'port',boxes:build([...port,...[...port].reverse()],'container')},{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0,bombNo=0;
-const BOMBS=[{theme:'snow',sites:[[16,0,-14],[16,0,18]],boxes:build(snow,'wall')},{theme:'bomb',sites:[[16,0,-14],[16,0,18]],boxes:build(catacombs,'brick')},{theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')}];
+const town=['...o.....#.....o...','..>}RR{<.#.>}RR{<..','...(===========)...','##Z##.Q##Z##Q.##Z##','..h.....:::.....h..','....o...:::...o....','....>}H_mMm_H{<....'];
+const dusk=['...o.....#.....o...','..##..>}RRR{<..##..','..##....o.....Z##..','..#Z#...##.....h...','###Z##.##.###..##.#','....o...:::....o...','..>}HMH{<.:::......','..::::::::::::::...','....o.....>}MH{<...','##.##Z###.:::.##Z##','..A.....o.......h..','..====Q====)...O...','.....Q..>}RR{<..h..','..o......#......o..'];
+const MAPS=[{theme:'town',boxes:build([...town,...[...town].reverse()],'brick')},{theme:'port',boxes:build([...port,...[...port].reverse()],'container')},{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0,bombNo=0;
+const BOMBS=[{theme:'dusk',sites:[[16,0,-14],[16,0,18]],boxes:build(dusk,'plaster')},{theme:'snow',sites:[[16,0,-14],[16,0,18]],boxes:build(snow,'wall')},{theme:'bomb',sites:[[16,0,-14],[16,0,18]],boxes:build(catacombs,'brick')},{theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')}];
 const SPAWNS=[-36,-32].flatMap(x=>[-6,-2,2,6].map(z=>[x,z]));
+// вечерний квартал: красные у юго-западного закутка, синие на точке B, между ними стенки
+BOMBS[0].spawns=[[-36,-32].flatMap(x=>[14,18,22,26].map(z=>[x,z])),[[14,14],[18,14],[22,14],[14,18],[18,18],[22,18],[12,16],[20,16]]];
+BOMBS[0].boxes.push([-18,15,1,6,0,3.5,'plaster'],[-10,22,1,8,0,3.5,'plaster'],[0,17,1,6,0,3.5,'plaster']);
+// ворота на миду: две створки под углом в разные стороны, между ними проход
+BOMBS[0].at=[0,2];
+const LEAVES=[[-3.5,-6,-1,1.5],[3.5,-1.5,1,6]];
+function fortify(m){
+ if(!m.spawns)for(const x of [-28,28])m.boxes.push([x,0,.8,12,0,3,'concrete']);
+ const pts=([a,b,c,d])=>Array.from({length:21},(_,i)=>[a+(c-a)*i/20,b+(d-b)*i/20]);
+ const free=([x,z])=>m.boxes.some(([bx,bz,w,d,,,t])=>(t==='ground'||t==='road')&&Math.abs(x-bx)<=w/2&&Math.abs(z-bz)<=d/2)&&!m.boxes.some(([bx,bz,w,d,y,h])=>y<2.4&&y+h>.1&&Math.abs(x-bx)<w/2+.3&&Math.abs(z-bz)<d/2+.3);
+ // ближайшее к центру свободное место; если тесно, ворота берутся поменьше
+ const [tx,tz]=m.at||[0,0],spots=[];
+ for(const k of [1,.75,.55])for(let x=-14;x<=14;x++)for(let z=-12;z<=12;z++)spots.push([k,x,z,Math.hypot(x-tx,z-tz)+(1-k)*12]);
+ m.gates=[];
+ for(const [k,x,z] of spots.sort((a,b)=>a[3]-b[3])){const g=LEAVES.map(([a,b,c,d])=>[a*k+x,b*k+z,c*k+x,d*k+z]);if(g.every(l=>pts(l).every(free))){m.gates=g;break}}
+ for(const l of m.gates)for(const [x,z] of pts(l))m.boxes.push([x,z,.6,.6,0,2.5,'gate']);
+}
+[...MAPS,...BOMBS].forEach(fortify);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 // бомба и набор выпадают вперёд по взгляду, но не внутрь стен
 function spot(r,p){
@@ -78,6 +103,9 @@ awp x 4750 115 1450 5 20 3600 .09 0 .08 0 .82 AWP`.split('\n').map(l=>{const [id
 const PRICE={frag:300,smoke:300,flash:200,vest:650,helmet:1000};
 const newGun=id=>({id,mag:G[id].mag,res:G[id].res});
 function spread(p,now){const g=G[p.inv?.[p.w]?.id];return g?(g.cat==='x'&&p.scoped?.0004:g.spread)+Math.max(0,p.bloom-(now-p.shot)*.00004)+(now-p.walk<150?g.move:0):0}
+// точный первый выстрел: стоя, раз в 2 секунды; кроме этих стволов
+const NO_SURE=['p90','awp','ssg08','deagle'];
+const ready=(p,now)=>{const id=p.inv?.[p.w]?.id;return!!id&&!NO_SURE.includes(id)&&now-p.walk>=150&&now-p.sure>=2000};
 function loadout(r,p){
  const fresh=r.mode==='bomb'&&(r.round===1||r.round===7),base=p.team?'usp':'glock';
  if(fresh)p.money=800;
@@ -115,7 +143,7 @@ function join(p,mode){
  let r=[...rooms].find(r=>r.mode===mode&&r.players.length<MAX);
  if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%BOMBS.length]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
  p.team=team(r,0).length<=team(r,1).length?0:1;
- Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,nades:{}});
+ Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,sure:0,nades:{}});
  r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
 }
 function startRound(r){
@@ -124,7 +152,7 @@ function startRound(r){
  // выравниваем команды
  for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1)team(r,t).pop().team=1-t;
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
- const free=[0,1].map(t=>SPAWNS.map(([x,z])=>[t?-x:x,0,z]).sort(()=>Math.random()-.5));
+ const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z])=>[x,0,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
   loadout(r,p);
   Object.assign(p,{bomb:false,kit:false,duck:false,since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,rel:0,bloom:0,moved:Date.now()});
@@ -190,7 +218,8 @@ function fire(p,d){
   if(p.nades[p.gk]>0){p.nades[p.gk]--;r.nades.push({k:p.gk,p:[...o],v:[d[0]*18,d[1]*18+3,d[2]*18],t:now+(p.gk==='flash'?1500:2000),by:p})}
   return;
  }
- const s=spread(p,now);
+ const sure=ready(p,now),s=sure?0:spread(p,now);
+ if(sure)p.sure=now;
  if(g){p.bloom=Math.min(.06,Math.max(0,p.bloom-(now-p.shot)*.00004)+g.bloom);p.shot=now}
  d=d.map(v=>v+(Math.random()*2-1)*s);const l2=Math.hypot(...d);d=d.map(v=>v/l2);
  let best=w.range||100,hit=null,head=false;
@@ -248,7 +277,7 @@ setInterval(()=>{
    if(r.players.length<MIN)r.until=0;
    else if(!r.until)r.until=now+8000;
    else if(now>r.until)startRound(r);
-  }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.liveAt=now;r.until=now+180000}
+  }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.liveAt=now;r.until=now+120000}
   else if(r.phase==='live'&&r.mode==='bomb')bombTick(r,now);
   else if(r.phase==='live'){
    const alive=[0,1].map(t=>team(r,t).filter(p=>p.hp>0));
@@ -261,7 +290,7 @@ setInterval(()=>{
   if(r.phase==='live')nadeTick(r,now);
   for(const p of r.players){
    if(p.rel&&now>=p.rel){const it=p.inv[p.relW];if(it){const n=Math.min(G[it.id].mag-it.mag,it.res);it.mag+=n;it.res-=n}p.rel=0}
-   send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops.map(({k,id,pos})=>({k,id,pos})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:spread(p,now),reloading:!!p.rel,
+   send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops.map(({k,id,pos})=>({k,id,pos})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:ready(p,now)?0:spread(p,now),reloading:!!p.rel,
     players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,rel:!!q.rel,duck:q.duck,k:q.k,ping:q.ping,dmg:q.dmg,d:q.d}))});
   }
  }
