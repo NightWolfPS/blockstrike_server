@@ -1,5 +1,5 @@
 const db=require('./db'),http=require('http'),fs=require('fs'),{WebSocketServer}=require('ws');
-const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10,ROUNDS=10;
+const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10;
 // [x,z,ширина,глубина,низ,высота,тип]; клетка сетки 4x4
 // # здание, o O ящики, h барьер, P платформа, B платформа с баррикадой, > < лестницы, ( = ) тоннель под землёй
 function build(rows,wall){
@@ -107,13 +107,14 @@ function spread(p,now){const g=G[p.inv?.[p.w]?.id];return g?(g.cat==='x'&&p.scop
 const NO_SURE=['p90','awp','ssg08','deagle'];
 const ready=(p,now)=>{const id=p.inv?.[p.w]?.id;return!!id&&!NO_SURE.includes(id)&&now-p.walk>=150&&now-p.sure>=2000};
 function loadout(r,p){
- const fresh=r.mode==='bomb'&&(r.round===1||r.round===7),base=p.team?'usp':'glock';
+ const fresh=r.mode==='bomb'&&(r.round===1||r.round===13),base=p.team?'usp':'glock';
  if(fresh)p.money=800;
  if(fresh||p.hp<=0){p.inv={1:null,2:null};p.nades={frag:0,smoke:0,flash:0};p.armor=0}
  else for(const s of [1,2])if(p.inv[s])p.inv[s]=newGun(p.inv[s].id);
  p.inv[2]??=newGun(base);p.rk=0;
 }
-function toss(r,p,item){r.drops.push({...item,pos:spot(r,p),by:p,until:Date.now()+1000})}
+let nextUid=1;
+function toss(r,p,item){r.drops.push({...item,uid:nextUid++,born:Date.now(),from:[p.pos[0],p.pos[1]+1.2,p.pos[2]],pos:spot(r,p),by:p,until:Date.now()+1000})}
 function dropGun(r,p,s){if(p.inv[s]){toss(r,p,p.inv[s]);p.inv[s]=null;p.rel=0}}
 const canBuy=(p,r,now)=>p.hp>0&&(r.mode!=='bomb'?r.phase!=='wait':r.phase==='freeze'||r.phase==='live'&&now<r.liveAt+20000);
 function buy(p,item){
@@ -136,7 +137,7 @@ const rooms=new Set();let nextId=1;
 const send=(p,m)=>p.ws.readyState===1&&p.ws.send(JSON.stringify(m));
 const all=(r,m)=>r.players.forEach(p=>send(p,m));
 const team=(r,t)=>r.players.filter(p=>p.team===t);
-const total=r=>r.mode==='bomb'?13:ROUNDS;
+const total=r=>r.mode==='bomb'?24:20,toWin=r=>r.mode==='bomb'?13:10;
 const stats=r=>r.players.map(p=>({name:p.name,ping:p.ping,team:p.team,k:p.k,d:p.d,dmg:p.dmg}));
 
 function join(p,mode){
@@ -147,8 +148,8 @@ function join(p,mode){
  r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
 }
 function startRound(r){
- // смена сторон после 6-го раунда: счёт переезжает вместе с игроками
- if(r.mode==='bomb'&&r.round===6){r.players.forEach(p=>p.team^=1);r.score.reverse()}
+ // смена сторон после 12-го раунда: счёт переезжает вместе с игроками
+ if(r.mode==='bomb'&&r.round===12){r.players.forEach(p=>p.team^=1);r.score.reverse()}
  // выравниваем команды
  for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1)team(r,t).pop().team=1-t;
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
@@ -186,13 +187,13 @@ async function auth(p,m){
 }
 function endRound(r,win,why){
  if(win>=0)r.score[win]++;
- if(r.mode==='bomb'&&r.round===6)why=(why?why+'. ':'')+'Дальше смена сторон';
+ if(r.mode==='bomb'&&r.round===12&&Math.max(...r.score)<13)why=(why?why+'. ':'')+'Дальше смена сторон';
  if(r.mode==='bomb'){
   // красные, засейвившие без заложенной бомбы, не получают ничего, их павшие 1200
   const saved=win===1&&!r.planted&&team(r,0).some(p=>p.hp>0);
   for(const p of r.players)p.money+=p.rk*150+(p.team===win?2500:saved?(p.hp>0?0:1200):1500);
  }
- const final=r.round>=total(r)||!team(r,0).length||!team(r,1).length;
+ const final=r.round>=total(r)||Math.max(...r.score)>=toWin(r)||!team(r,0).length||!team(r,1).length;
  all(r,{t:final?'matchEnd':'roundEnd',win,why,score:r.score,round:r.round,stats:stats(r)});
  if(final){rooms.delete(r);const [a,b]=r.score;for(const p of r.players){save(p,a===b?'draw':(a>b?0:1)===p.team?'win':'loss');p.room=null}r.players=[]}
  else{r.phase='end';r.until=Date.now()+6000}
@@ -215,7 +216,7 @@ function fire(p,d){
  p.next=now+w.rate-25;
  const o=[p.pos[0],p.pos[1]+(p.duck?1.05:1.6),p.pos[2]];
  if(p.w==='nade'){
-  if(p.nades[p.gk]>0){p.nades[p.gk]--;r.nades.push({k:p.gk,p:[...o],v:[d[0]*18,d[1]*18+3,d[2]*18],t:now+(p.gk==='flash'?1500:2000),by:p})}
+  if(p.nades[p.gk]>0){p.nades[p.gk]--;r.nades.push({uid:nextUid++,k:p.gk,p:[...o],v:[d[0]*18,d[1]*18+3,d[2]*18],t:now+(p.gk==='flash'?1500:2000),by:p})}
   return;
  }
  const sure=ready(p,now),s=sure?0:spread(p,now);
@@ -290,7 +291,7 @@ setInterval(()=>{
   if(r.phase==='live')nadeTick(r,now);
   for(const p of r.players){
    if(p.rel&&now>=p.rel){const it=p.inv[p.relW];if(it){const n=Math.min(G[it.id].mag-it.mag,it.res);it.mag+=n;it.res-=n}p.rel=0}
-   send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops.map(({k,id,pos})=>({k,id,pos})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:ready(p,now)?0:spread(p,now),reloading:!!p.rel,
+   send(p,{t:'state',nades:p.nades,fly:r.nades.map(({uid,k,p})=>({uid,k,p})),drops:r.drops.map(({uid,k,id,pos,from,born})=>({uid,k,id,pos,from,fresh:now-born<600})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:ready(p,now)?0:spread(p,now),reloading:!!p.rel,
     players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,rel:!!q.rel,duck:q.duck,k:q.k,ping:q.ping,dmg:q.dmg,d:q.d}))});
   }
  }

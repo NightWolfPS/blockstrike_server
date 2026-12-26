@@ -211,6 +211,28 @@ function drift(now,dt){
  });
  $('haze').style.opacity=inside;
 }
+// сервер шлёт позиции 20 раз в секунду, а клиент достраивает движение между ними
+function syncThrown(m){
+ const t=performance.now(),drop=(group,list)=>{for(const o of [...group.children])if(!list.some(n=>n.uid===o.userData.uid))group.remove(o)};
+ drop(flying,m.fly);drop(loot,m.drops);
+ for(const n of m.fly){
+  let o=flying.children.find(o=>o.userData.uid===n.uid);
+  if(!o){o=ball(flying,n.p,.13,n.k==='frag'?'#3c5a24':COL[n.k]);o.userData={uid:n.uid}}
+  Object.assign(o.userData,{from:o.position.clone(),to:new T.Vector3(...n.p),t});
+ }
+ for(const d of m.drops){
+  if(loot.children.some(o=>o.userData.uid===d.uid))continue;
+  const g=new T.Group(),disc=cyl(g,.34,.015,'#ffd84d',0,.012,0);
+  if(d.k)ball(g,[0,.2,0],.2,COL[d.k]);else{const w=gun(d.id);w.position.y=.1;w.rotation.z=1.57;w.scale.setScalar(1.5);g.add(w)}
+  const to=new T.Vector3(...d.pos),from=d.fresh?new T.Vector3(...d.from):to;
+  g.userData={uid:d.uid,from,to,t:d.fresh?t:0,disc};g.position.copy(from);loot.add(g);
+ }
+}
+function moveThrown(now,dt){
+ for(const o of flying.children){const u=o.userData;o.position.lerpVectors(u.from,u.to,Math.max(0,Math.min(1,(now-u.t)/60)));o.rotation.x+=dt*9;o.rotation.z+=dt*5}
+ // выброшенный предмет летит по дуге и ложится на пол
+ for(const o of loot.children){const u=o.userData,k=Math.max(0,Math.min(1,(now-u.t)/450));o.position.lerpVectors(u.from,u.to,k);o.position.y+=Math.sin(Math.PI*k)*.7;o.rotation.y=(1-k)*6;u.disc.visible=k===1}
+}
 function nextNade(){const from=KINDS.indexOf(gk)+(weapon==='nade'?1:0);for(let i=0;i<3;i++){const k=KINDS[(from+i)%3];if(st?.nades[k]){gk=k;return equip('nade')}}}
 function boom(k,[x,y,z]){
  const [v,p]=at(x,z);
@@ -295,9 +317,7 @@ function on(m){
  if(m.t==='fix')pos.set(...m.pos);
  if(m.t==='shot'){shotSound(m.w,m.from);const o=others.get(m.id);if(o){o.shotAt=performance.now();spark(o.hand.children[0])}}
  if(m.t==='boom')boom(m.k,m.pos);
- if(m.t==='state'){flying.clear();m.fly.forEach(p=>ball(flying,p,.14,'#3c5a24'));const key=JSON.stringify(m.drops);
-  if(key!==loot.userData.key){loot.userData.key=key;loot.clear();
-   for(const o of m.drops){const [x,y,z]=o.pos;cyl(loot,.34,.015,'#ffd84d',x,y+.012,z);if(o.k)ball(loot,[x,y+.2,z],.2,COL[o.k]);else{const g=gun(o.id);g.position.set(x,y+.1,z);g.rotation.z=1.57;g.scale.setScalar(1.5);loot.add(g)}}}}
+ if(m.t==='state')syncThrown(m);
  if(m.t==='sfx')hop(m.s,m.pos[0],m.pos[2]);
  if(m.t==='state'){if(m.reloading&&!st?.reloading){relAt=performance.now();noise(.06,2500,.12);setTimeout(()=>noise(.08,1500,.14),350)}st=m;
   if(pick){pick=false;prev1=m.inv[1]?.id;equip(best())}
@@ -459,7 +479,7 @@ R.setAnimationLoop(now=>{
   else if(can)$('msg').textContent='Удерживайте E';
   else{const o=st.drops.find(o=>o.id&&near(o.pos,1.8));if(o&&st.inv[guns[o.id].slot])$('msg').textContent='E: подобрать '+guns[o.id].name}
  }
- if(st?.b){drift(now,dt);radar(now)}
+ if(st?.b){drift(now,dt);moveThrown(now,dt);radar(now)}
  R.render(scene,cam);
 });
 </script></html>
