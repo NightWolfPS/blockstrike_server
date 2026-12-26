@@ -30,8 +30,10 @@ const half=['......o....o.......','..##..(=====)..##..','..##..oQ...Q..o##..','.
 const oasis=['....o....##..o>BB<.','..........#....o...','..O...h.....o....h.','......o..#...o..o..','###..#####..####..#','....o.....#....#...','......>P<...o......','.......h...#....o..','....#.....o....#...','##..####..###..#.##','...A..##.....o.....','..(========)..o....','.....Q..#....h...o.','..o.............O..'];
 // асимметричная карта: мостки сверху, извилистые тоннели с закутками снизу
 const catacombs=['....o.....#....o...','..##...>}H__H{<....','..##..o...##....o..','......#...#...h....','###..##A.###..##..#','....o..=....#......','...o..Q=..>}K{<.o..','.......=..#....#...','.....#.=====Q......','##..###..#.=.##..##','....o.....Q=...o...','..(=========)..o...','...Q...Q...#..h....','..o.....#.....O..o.'];
-const MAPS=[{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0,bombNo=0;
-const BOMBS=[{theme:'bomb',sites:[[16,0,-14],[16,0,18]],boxes:build(catacombs,'brick')},{theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')}];
+const port=['..o.....O.O.....o..','...##....h....##...','......>}H__H{<.....','..O...##...##...O..','#..####..#..####..#','....o....O....o....','......##.>P<.##....'];
+const snow=['...o......##....o..','.....##......O.....','..h..##..>BB<...o..','......o....#.......','##..####.####..####','....o.....o...#....','.......##...>P<....','....#..##.......o..','....#......o..#....','###..##.####..#..##','.......A...o.......','..(========)..O....','.....Q.....#..h....','..o......#......o..'];
+const MAPS=[{theme:'port',boxes:build([...port,...[...port].reverse()],'container')},{theme:'city',boxes:build(quarter,'brick')},{theme:'warehouse',boxes:build([...half,...[...half].reverse()],'container')}];let mapNo=0,bombNo=0;
+const BOMBS=[{theme:'snow',sites:[[16,0,-14],[16,0,18]],boxes:build(snow,'wall')},{theme:'bomb',sites:[[16,0,-14],[16,0,18]],boxes:build(catacombs,'brick')},{theme:'bomb',sites:[[12,0,-14],[12,0,18]],boxes:build(oasis,'plaster')}];
 const SPAWNS=[-36,-32].flatMap(x=>[-6,-2,2,6].map(z=>[x,z]));
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 // бомба и набор выпадают вперёд по взгляду, но не внутрь стен
@@ -107,11 +109,11 @@ const send=(p,m)=>p.ws.readyState===1&&p.ws.send(JSON.stringify(m));
 const all=(r,m)=>r.players.forEach(p=>send(p,m));
 const team=(r,t)=>r.players.filter(p=>p.team===t);
 const total=r=>r.mode==='bomb'?13:ROUNDS;
-const stats=r=>r.players.map(p=>({name:p.name,team:p.team,k:p.k,d:p.d,dmg:p.dmg}));
+const stats=r=>r.players.map(p=>({name:p.name,ping:p.ping,team:p.team,k:p.k,d:p.d,dmg:p.dmg}));
 
 function join(p,mode){
  let r=[...rooms].find(r=>r.mode===mode&&r.players.length<MAX);
- if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%2]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
+ if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%BOMBS.length]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
  p.team=team(r,0).length<=team(r,1).length?0:1;
  Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,nades:{}});
  r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
@@ -260,13 +262,16 @@ setInterval(()=>{
   for(const p of r.players){
    if(p.rel&&now>=p.rel){const it=p.inv[p.relW];if(it){const n=Math.min(G[it.id].mag-it.mag,it.res);it.mag+=n;it.res-=n}p.rel=0}
    send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops.map(({k,id,pos})=>({k,id,pos})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:spread(p,now),reloading:!!p.rel,
-    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,duck:q.duck,k:q.k,dmg:q.dmg,d:q.d}))});
+    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,rel:!!q.rel,duck:q.duck,k:q.k,ping:q.ping,dmg:q.dmg,d:q.d}))});
   }
  }
 },50);
 const server=http.createServer((q,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');fs.createReadStream(__dirname+'/public/index.html').pipe(res)});
 new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
- const p={ws,id:nextId++,room:null,ip:req.socket.remoteAddress};
+ const p={ws,id:nextId++,room:null,ip:req.socket.remoteAddress,ping:0};
+ const timer=setInterval(()=>ws.readyState===1&&ws.ping(String(Date.now())),2000);
+ ws.on('pong',data=>p.ping=Date.now()-Number(data.toString()));
+ ws.on('close',()=>clearInterval(timer));
  ws.on('error',()=>{});
  ws.on('message',raw=>{
   let m;try{m=JSON.parse(raw)}catch{return}
@@ -296,6 +301,11 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   }
   if(m.t==='sfx'&&p.hp>0&&(m.s==='jump'||m.s==='land')&&!(Date.now()-p.sfx<150)){
    p.sfx=Date.now();r.players.forEach(q=>q!==p&&send(q,{t:'sfx',s:m.s,pos:p.pos}));
+  }
+  if(m.t==='chat'){
+   const text=String(m.text??'').trim().slice(0,120),now=Date.now();
+   if(!text||now-p.said<600)return;p.said=now;
+   r.players.forEach(q=>(!m.team||q.team===p.team)&&send(q,{t:'chat',name:p.name,team:p.team,only:!!m.team,dead:p.hp<=0&&r.phase==='live',text}));
   }
   if(m.t==='fire'){p.scoped=!!m.z;fire(p,m.d)}
   if(m.t==='buy')buy(p,String(m.item));
