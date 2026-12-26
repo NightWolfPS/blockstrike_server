@@ -3,7 +3,10 @@ const db=new DatabaseSync(process.env.DB||__dirname+'/data.db');
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT NOT NULL UNIQUE,nick TEXT NOT NULL UNIQUE COLLATE NOCASE,salt BLOB NOT NULL,hash BLOB NOT NULL,seconds REAL NOT NULL DEFAULT 0,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),at INTEGER,mode TEXT,result TEXT,k INTEGER,d INTEGER,dmg INTEGER);
-CREATE INDEX IF NOT EXISTS matches_user ON matches(user_id,id);`);
+CREATE INDEX IF NOT EXISTS matches_user ON matches(user_id,id);
+CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);`);
+// в базе лежит только хеш токена сессии; срок 30 дней с последнего входа
+const sha=t=>crypto.createHash('sha256').update(String(t)).digest('hex'),TTL=30*24*3600*1000;
 const fail=text=>{throw Object.assign(new Error(text),{expected:true})};
 const hashOf=(pass,salt)=>new Promise((ok,no)=>crypto.scrypt(pass,salt,64,(e,k)=>e?no(e):ok(k)));
 const mail=s=>String(s??'').trim().toLowerCase();
@@ -25,6 +28,18 @@ module.exports={
   return{id:u.id,nick:u.nick};
  },
  rename(id,s){const nick=nickOf(s);try{db.prepare('UPDATE users SET nick=? WHERE id=?').run(nick,id)}catch(e){if(/UNIQUE/.test(e.message))fail('Этот никнейм занят');throw e}return nick},
+ createSession(id){
+  const token=crypto.randomBytes(32).toString('hex');
+  db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(sha(token),id,Date.now()+TTL);
+  return token;
+ },
+ resume(token){
+  const u=db.prepare('SELECT u.id,u.nick FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?').get(sha(token),Date.now());
+  if(u)db.prepare('UPDATE sessions SET expires=? WHERE hash=?').run(Date.now()+TTL,sha(token));
+  return u;
+ },
+ endSession(token){db.prepare('DELETE FROM sessions WHERE hash=?').run(sha(token))},
  addTime(id,sec){db.prepare('UPDATE users SET seconds=seconds+? WHERE id=?').run(sec,id)},
  addMatch(id,mode,result,k,d,dmg){db.prepare('INSERT INTO matches(user_id,at,mode,result,k,d,dmg) VALUES(?,?,?,?,?,?,?)').run(id,Date.now(),mode,result,k,d,dmg)},
  profile(id){

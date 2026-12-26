@@ -61,35 +61,71 @@ function bombTick(r,now){
  else if(!alive(0))endRound(r,1);
  else if(now>r.until)endRound(r,1,'Время вышло');
 }
-const RES=()=>({rifle:60,pistol:24});
-const SPREAD={rifle:[.01,.008],pistol:[.006,.02]};
-// разброс: базовый, плюс отдача от очереди, плюс движение
-function spread(p,now){const s=SPREAD[p.w];return s?s[0]+Math.max(0,p.bloom-(now-p.shot)*.00004)+(now-p.walk<150?.035:0):0}
-const W={nade:{rate:800},rifle:{dmg:24,rate:100,mag:30,reload:2000,range:100},pistol:{dmg:34,rate:300,mag:12,reload:1400,range:80},knife:{dmg:55,rate:550,range:2.5}};
+// id категория цена урон темп(мс) обойма запас перезарядка разброс отдача разброс_в_движении авто скорость название
+const G=Object.fromEntries(`glock p 200 28 150 20 60 2000 .008 .012 .02 0 1 Glock-18
+usp p 200 34 170 12 36 1900 .004 .016 .025 0 1 USP-S
+p250 p 300 39 170 13 39 2000 .007 .018 .025 0 1 P250
+deagle p 700 60 300 7 35 2200 .005 .045 .05 0 .95 Desert Eagle
+mp9 s 1250 24 70 30 90 2100 .013 .005 .01 1 1 MP9
+p90 s 2350 22 66 50 100 3300 .015 .004 .012 1 .96 P90
+galil r 1800 28 90 35 90 2600 .01 .007 .04 1 .92 Galil AR
+ak47 r 2700 36 100 30 90 2400 .008 .01 .045 1 .9 AK-47
+m4a4 r 2900 32 90 30 90 3000 .006 .007 .04 1 .92 M4A4
+ssg08 x 1700 88 1250 10 40 3000 .07 0 .03 0 .95 SSG 08
+awp x 4750 115 1450 5 20 3600 .09 0 .08 0 .82 AWP`.split('\n').map(l=>{const [id,cat,...a]=l.split(' '),k='price dmg rate mag res reload spread bloom move auto speed'.split(' ');return[id,{cat,slot:cat==='p'?2:1,name:a.slice(11).join(' '),...Object.fromEntries(k.map((n,i)=>[n,+a[i]]))}]}));
+const PRICE={frag:300,smoke:300,flash:200,vest:650,helmet:1000};
+const newGun=id=>({id,mag:G[id].mag,res:G[id].res});
+function spread(p,now){const g=G[p.inv?.[p.w]?.id];return g?(g.cat==='x'&&p.scoped?.0004:g.spread)+Math.max(0,p.bloom-(now-p.shot)*.00004)+(now-p.walk<150?g.move:0):0}
+function loadout(r,p){
+ const fresh=r.mode==='bomb'&&(r.round===1||r.round===7),base=p.team?'usp':'glock';
+ if(fresh)p.money=800;
+ if(fresh||p.hp<=0){p.inv={1:null,2:null};p.nades={frag:0,smoke:0,flash:0};p.armor=0}
+ else for(const s of [1,2])if(p.inv[s])p.inv[s]=newGun(p.inv[s].id);
+ p.inv[2]??=newGun(base);p.rk=0;
+}
+function toss(r,p,item){r.drops.push({...item,pos:spot(r,p),by:p,until:Date.now()+1000})}
+function dropGun(r,p,s){if(p.inv[s]){toss(r,p,p.inv[s]);p.inv[s]=null;p.rel=0}}
+const canBuy=(p,r,now)=>p.hp>0&&(r.mode!=='bomb'?r.phase!=='wait':r.phase==='freeze'||r.phase==='live'&&now<r.liveAt+20000);
+function buy(p,item){
+ const r=p.room,g=Object.hasOwn(G,item)&&G[item];
+ if(!canBuy(p,r,Date.now())||!(g||Object.hasOwn(PRICE,item)))return;
+ const armor=item==='vest'?1:item==='helmet'?2:0;
+ if(g?p.inv[g.slot]?.id===item:armor?p.armor>=armor:p.nades[item])return;
+ const cost=r.mode!=='bomb'?0:g?g.price:armor===2&&p.armor===1?350:PRICE[item];
+ if(p.money<cost)return;
+ p.money-=cost;
+ if(g){if(r.mode==='bomb')dropGun(r,p,g.slot);p.inv[g.slot]=newGun(item);p.rel=0}
+ else if(armor)p.armor=armor;else p.nades[item]=1;
+}
+function pickup(p){
+ const r=p.room,i=r.drops.findIndex(o=>o.id&&dist(p.pos,o.pos)<1.8);
+ if(p.hp<=0||i<0)return;
+ const [o]=r.drops.splice(i,1),s=G[o.id].slot;dropGun(r,p,s);p.inv[s]={id:o.id,mag:o.mag,res:o.res};
+}
 const rooms=new Set();let nextId=1;
 const send=(p,m)=>p.ws.readyState===1&&p.ws.send(JSON.stringify(m));
 const all=(r,m)=>r.players.forEach(p=>send(p,m));
 const team=(r,t)=>r.players.filter(p=>p.team===t);
 const total=r=>r.mode==='bomb'?13:ROUNDS;
 const stats=r=>r.players.map(p=>({name:p.name,team:p.team,k:p.k,d:p.d,dmg:p.dmg}));
-const ammo=()=>({rifle:30,pistol:12});
 
 function join(p,mode){
  let r=[...rooms].find(r=>r.mode===mode&&r.players.length<MAX);
  if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%2]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
  p.team=team(r,0).length<=team(r,1).length?0:1;
- Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'rifle',ammo:ammo(),res:RES(),next:0,rel:0,bloom:0,shot:0,walk:0,nades:{}});
- r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map});
+ Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,nades:{}});
+ r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
 }
 function startRound(r){
  // смена сторон после 6-го раунда: счёт переезжает вместе с игроками
  if(r.mode==='bomb'&&r.round===6){r.players.forEach(p=>p.team^=1);r.score.reverse()}
  // выравниваем команды
  for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1)team(r,t).pop().team=1-t;
- r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+3000;
+ r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
  const free=[0,1].map(t=>SPAWNS.map(([x,z])=>[t?-x:x,0,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
-  Object.assign(p,{bomb:false,kit:false,duck:false,nades:{frag:1,smoke:1,flash:1},since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,ammo:ammo(),res:RES(),rel:0,bloom:0,moved:Date.now()});
+  loadout(r,p);
+  Object.assign(p,{bomb:false,kit:false,duck:false,since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,rel:0,bloom:0,moved:Date.now()});
   send(p,{t:'spawn',pos:p.pos,yaw:p.yaw,team:p.team});
  }
  if(r.mode==='bomb')for(const [k,t] of [['bomb',0],['kit',1]]){const l=team(r,t);if(l.length)l[Math.random()*l.length|0][k]=true}
@@ -101,6 +137,10 @@ function save(p,result){
 }
 function leave(p){const r=p.room;if(!r)return;save(p,'left');drop(r,p);r.players=r.players.filter(q=>q!==p);p.room=null}
 function report(p,e){if(!e.expected)console.error(e);send(p,{t:'err',text:e.expected?e.message:'Ошибка сервера'})}
+function enter(p,u,token){
+ const old=online.get(u.id);if(old){leave(old);old.ws.close()}
+ online.set(u.id,p);p.uid=u.id;p.name=u.nick;p.session=token;send(p,{t:'user',nick:u.nick,token});
+}
 async function auth(p,m){
  if(p.busy||p.uid)return;
  const now=Date.now(),t=tries.get(p.ip)||{n:0,until:0};
@@ -110,16 +150,18 @@ async function auth(p,m){
  p.busy=true;
  try{
   const u=await db[m.t](m);
-  if(p.ws.readyState===1){
-   const old=online.get(u.id);if(old){leave(old);old.ws.close()}
-   online.set(u.id,p);p.uid=u.id;p.name=u.nick;send(p,{t:'user',nick:u.nick});
-  }
+  if(p.ws.readyState===1)enter(p,u,db.createSession(u.id));
  }catch(e){report(p,e)}
  p.busy=false;
 }
 function endRound(r,win,why){
  if(win>=0)r.score[win]++;
  if(r.mode==='bomb'&&r.round===6)why=(why?why+'. ':'')+'Дальше смена сторон';
+ if(r.mode==='bomb'){
+  // красные, засейвившие без заложенной бомбы, не получают ничего, их павшие 1200
+  const saved=win===1&&!r.planted&&team(r,0).some(p=>p.hp>0);
+  for(const p of r.players)p.money+=p.rk*150+(p.team===win?2500:saved?(p.hp>0?0:1200):1500);
+ }
  const final=r.round>=total(r)||!team(r,0).length||!team(r,1).length;
  all(r,{t:final?'matchEnd':'roundEnd',win,why,score:r.score,round:r.round,stats:stats(r)});
  if(final){rooms.delete(r);const [a,b]=r.score;for(const p of r.players){save(p,a===b?'draw':(a>b?0:1)===p.team?'win':'loss');p.room=null}r.players=[]}
@@ -135,21 +177,21 @@ function ray(o,d,min,max){
  return a<=b?a:1e9;
 }
 function fire(p,d){
- const r=p.room,w=W[p.w],now=Date.now();
- if(r.phase!=='live'||p.hp<=0||now<p.next||now<p.rel||!Array.isArray(d))return;
+ const r=p.room,now=Date.now(),it=p.inv[p.w],g=it&&G[it.id];
+ const w=p.w==='knife'?{dmg:55,rate:550,range:2.5}:p.w==='nade'?{rate:800}:g;
+ if(!w||r.phase!=='live'||p.hp<=0||now<p.next||now<p.rel||!Array.isArray(d))return;
  const len=Math.hypot(...d);if(!(len>0))return;d=d.map(v=>v/len);
- if(w.mag){if(p.ammo[p.w]<=0)return;p.ammo[p.w]--}
+ if(g){if(it.mag<=0)return;it.mag--}
  p.next=now+w.rate-25;
- const eye=[p.pos[0],p.pos[1]+(p.duck?1.05:1.6),p.pos[2]];
+ const o=[p.pos[0],p.pos[1]+(p.duck?1.05:1.6),p.pos[2]];
  if(p.w==='nade'){
-  if(p.nades[p.gk]>0){p.nades[p.gk]--;r.nades.push({k:p.gk,p:[...eye],v:[d[0]*18,d[1]*18+3,d[2]*18],t:now+(p.gk==='flash'?1500:2000),by:p})}
+  if(p.nades[p.gk]>0){p.nades[p.gk]--;r.nades.push({k:p.gk,p:[...o],v:[d[0]*18,d[1]*18+3,d[2]*18],t:now+(p.gk==='flash'?1500:2000),by:p})}
   return;
  }
  const s=spread(p,now);
- if(SPREAD[p.w]){p.bloom=Math.min(.05,Math.max(0,p.bloom-(now-p.shot)*.00004)+SPREAD[p.w][1]);p.shot=now}
+ if(g){p.bloom=Math.min(.06,Math.max(0,p.bloom-(now-p.shot)*.00004)+g.bloom);p.shot=now}
  d=d.map(v=>v+(Math.random()*2-1)*s);const l2=Math.hypot(...d);d=d.map(v=>v/l2);
- const o=eye;
- let best=w.range,hit=null,head=false;
+ let best=w.range||100,hit=null,head=false;
  for(const [x,z,bw,bd,y,h] of r.map.boxes)best=Math.min(best,ray(o,d,[x-bw/2,y,z-bd/2],[x+bw/2,y+h,z+bd/2]));
  for(const q of r.players){
   if(q.team===p.team||q.hp<=0)continue;
@@ -159,15 +201,20 @@ function fire(p,d){
    if(t<best){best=t;hit=q;head=isHead}
   }
  }
- all(r,{t:'shot',id:p.id,w:p.w,from:o,to:o.map((v,i)=>v+d[i]*best)});
- if(hit)damage(r,p,hit,w.dmg*(head?2:1),p.w,head);
+ const id=g?it.id:'knife';
+ all(r,{t:'shot',id:p.id,w:id,from:o,to:o.map((v,i)=>v+d[i]*best)});
+ if(hit)damage(r,p,hit,w.dmg*(head?(g?3:2):1),id,head);
 }
 function damage(r,p,q,n,w,head){
+ if(q.armor&&(!head||q.armor===2))n*=.65;
  const dmg=Math.min(q.hp,Math.round(n));if(dmg<=0)return;
  q.hp-=dmg;send(q,{t:'hurt'});if(p!==q){p.dmg+=dmg;send(p,{t:'hit',head})}
  if(q.hp)return;
  const have=Object.keys(q.nades).filter(k=>q.nades[k]);
- if(have.length)r.drops.push({k:have[Math.random()*have.length|0],pos:spot(r,q)});
+ if(have.length)toss(r,q,{k:have[Math.random()*have.length|0]});
+ dropGun(r,q,q.inv[1]?1:2);
+ q.inv={1:null,2:null};q.nades={frag:0,smoke:0,flash:0};q.armor=0;
+ if(p!==q){p.money+=w==='knife'?1500:300;p.rk++}
  drop(r,q);if(p!==q)p.k++;q.d++;all(r,{t:'kill',a:p.name,b:q.name,w,head});
 }
 function nadeTick(r,now){
@@ -185,7 +232,11 @@ function nadeTick(r,now){
   }
   return false;
  });
- r.drops=r.drops.filter(o=>{const q=r.players.find(q=>q.hp>0&&!q.nades[o.k]&&dist(q.pos,o.pos)<1.3);if(q)q.nades[o.k]=1;return!q});
+ r.drops=r.drops.filter(o=>{
+  const q=r.players.find(q=>q.hp>0&&!(q===o.by&&now<o.until)&&dist(q.pos,o.pos)<1.3&&(o.k?!q.nades[o.k]:!q.inv[G[o.id].slot]));
+  if(q){if(o.k)q.nades[o.k]=1;else q.inv[G[o.id].slot]={id:o.id,mag:o.mag,res:o.res}}
+  return!q;
+ });
 }
 setInterval(()=>{
  const now=Date.now();
@@ -195,7 +246,7 @@ setInterval(()=>{
    if(r.players.length<MIN)r.until=0;
    else if(!r.until)r.until=now+8000;
    else if(now>r.until)startRound(r);
-  }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.until=now+180000}
+  }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.liveAt=now;r.until=now+180000}
   else if(r.phase==='live'&&r.mode==='bomb')bombTick(r,now);
   else if(r.phase==='live'){
    const alive=[0,1].map(t=>team(r,t).filter(p=>p.hp>0));
@@ -207,9 +258,9 @@ setInterval(()=>{
   }else if(r.phase==='end'&&now>r.until)startRound(r);
   if(r.phase==='live')nadeTick(r,now);
   for(const p of r.players){
-   if(p.rel&&now>=p.rel){const k=p.relW,n=Math.min(W[k].mag-p.ammo[k],p.res[k]);p.ammo[k]+=n;p.res[k]-=n;p.rel=0}
-   send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops,total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,ammo:p.ammo,res:p.res,spread:spread(p,now),reloading:!!p.rel,
-    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w,quiet:q.quiet,duck:q.duck,k:q.k,dmg:q.dmg,d:q.d}))});
+   if(p.rel&&now>=p.rel){const it=p.inv[p.relW];if(it){const n=Math.min(G[it.id].mag-it.mag,it.res);it.mag+=n;it.res-=n}p.rel=0}
+   send(p,{t:'state',nades:p.nades,fly:r.nades.map(g=>g.p),drops:r.drops.map(({k,id,pos})=>({k,id,pos})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:spread(p,now),reloading:!!p.rel,
+    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,duck:q.duck,k:q.k,dmg:q.dmg,d:q.d}))});
   }
  }
 },50);
@@ -221,7 +272,12 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   let m;try{m=JSON.parse(raw)}catch{return}
   if(!m)return;
   if(m.t==='login'||m.t==='register')return auth(p,m);
+  if(m.t==='resume'){
+   if(!p.uid&&!p.busy){const u=db.resume(m.token);if(u)enter(p,u,m.token);else send(p,{t:'expired'})}
+   return;
+  }
   if(!p.uid)return;
+  if(m.t==='logout'){db.endSession(p.session);leave(p);return ws.close()}
   if(m.t==='join'){if(!p.room){p.joined=Date.now();join(p,m.mode==='bomb'?'bomb':'tdm')}return}
   if(m.t==='leave')return leave(p);
   if(m.t==='profile')return send(p,{t:'profile',...db.profile(p.uid)});
@@ -232,7 +288,7 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   const r=p.room;if(!r)return;
   if(m.t==='pos'&&p.hp>0&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){
    const now=Date.now(),lim=(now-p.moved)/1000*10+1;
-   p.yaw=+m.yaw||0;p.use=!!m.use;p.quiet=!!m.q;p.duck=!!m.c;if(['frag','smoke','flash'].includes(m.g))p.gk=m.g;if(W[m.w]&&m.w!==p.w){p.w=m.w;p.rel=0}
+   p.yaw=+m.yaw||0;p.use=!!m.use;p.quiet=!!m.q;p.duck=!!m.c;if(['frag','smoke','flash'].includes(m.g))p.gk=m.g;p.scoped=!!m.z;if(['knife','nade','1','2'].includes(m.w)&&m.w!==p.w){p.w=m.w;p.rel=0}
    if(r.phase==='freeze')return;
    if(Math.hypot(m.p[0]-p.pos[0],m.p[2]-p.pos[2])>lim)return send(p,{t:'fix',pos:p.pos});
    if(Math.hypot(...m.p.map((v,i)=>v-p.pos[i]))>.05)p.walk=now;
@@ -241,8 +297,14 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   if(m.t==='sfx'&&p.hp>0&&(m.s==='jump'||m.s==='land')&&!(Date.now()-p.sfx<150)){
    p.sfx=Date.now();r.players.forEach(q=>q!==p&&send(q,{t:'sfx',s:m.s,pos:p.pos}));
   }
-  if(m.t==='fire')fire(p,m.d);
-  if(m.t==='reload'&&W[p.w].mag&&!p.rel&&p.ammo[p.w]<W[p.w].mag&&p.res[p.w]>0){p.rel=Date.now()+W[p.w].reload;p.relW=p.w}
+  if(m.t==='fire'){p.scoped=!!m.z;fire(p,m.d)}
+  if(m.t==='buy')buy(p,String(m.item));
+  if(m.t==='pickup')pickup(p);
+  if(m.t==='drop'&&p.hp>0){
+   if(p.w==='nade'){if(p.nades[p.gk]){p.nades[p.gk]=0;toss(r,p,{k:p.gk})}}else if(p.inv[p.w])dropGun(r,p,p.w);
+  }
+  const it=p.inv?.[p.w];
+  if(m.t==='reload'&&it&&!p.rel&&it.mag<G[it.id].mag&&it.res>0){p.rel=Date.now()+G[it.id].reload;p.relW=p.w}
  });
  ws.on('close',()=>{leave(p);if(online.get(p.uid)===p)online.delete(p.uid)});
 });
