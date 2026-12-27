@@ -317,7 +317,7 @@ $('yes').onclick=()=>{audio();$('invite').hidden=true;send({t:'answer',id:inv,ye
 $('no').onclick=()=>{$('invite').hidden=true;send({t:'answer',id:inv,yes:false})};
 function showRating(m){
  const row=x=>`<tr${x.id===m.me?' style="color:#ffc43d"':''}><td>${x.place}<td>${x.nick} <small>#${x.code}</small><td>${x.score}<td>${x.n}<td>${x.kd.toFixed(2)}<td>${Math.round(x.dmg)}`;
- $('rating').innerHTML=`<h2>Рейтинг за 30 дней</h2><table><tr><th>#<th>Игрок<th>Очки<th>Матчи<th>K/D<th>Урон</tr>${m.top.map(row).join('')}${m.mine?.place>50?row(m.mine):''}</table>${m.mine?'':'<p>Вы появитесь в таблице после 3 матчей за месяц.</p>'}<p><small>Очки: K/D × 400 + убийства × 20 + урон × 0,2 (в среднем за матч)</small></p><button id="rback">Назад</button>`;
+ $('rating').innerHTML=`<h2>Рейтинг за 30 дней</h2><table><tr><th>#<th>Игрок<th>Очки<th>Матчи<th>K/D<th>Урон</tr>${m.top.map(row).join('')}${m.mine?.place>50?row(m.mine):''}</table>${m.mine?'':'<p>Вы появитесь в таблице после 3 матчей за месяц.</p>'}<p><small>Место зависит от ваших результатов в матчах за последние 30 дней.</small></p><button id="rback">Назад</button>`;
  $('menu').hidden=true;$('rating').hidden=false;$('rback').onclick=menu;
 }
 function showProfile(m){
