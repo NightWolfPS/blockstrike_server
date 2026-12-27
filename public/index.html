@@ -9,8 +9,11 @@ input,button,select{display:block;box-sizing:border-box;width:100%;margin:8px 0;
 td,th{padding:3px 12px}.t0{color:#ff6b5e}.t1{color:#5eb0ff}[hidden]{display:none!important}#shop button{display:inline-block;width:48%;margin:1%}#shop button:disabled{opacity:.4}#shop h4{margin:8px 0 0}
 </style>
 <div id="auth" class="panel"><h1>Block Strike</h1><form id="form"><input id="email" type="email" placeholder="Почта" autocomplete="email" required><input id="rnick" maxlength="16" placeholder="Никнейм" hidden><input id="pass" type="password" placeholder="Пароль" required><input id="pass2" type="password" placeholder="Пароль ещё раз" hidden><button id="go">Войти</button></form><button id="swap">Регистрация</button></div>
-<div id="menu" class="panel" hidden><h1>Block Strike</h1><h3 id="who"></h3><select id="mode"><option value="tdm">Командный бой</option><option value="bomb">Закладка бомбы</option></select><button id="play">Найти матч</button><button id="prof">Профиль</button><button class="cfg">Настройки</button><button id="logout">Выйти из аккаунта</button></div>
+<div id="menu" class="panel" hidden><h1>Block Strike</h1><h3 id="who"></h3><button id="code"></button><div id="pty"></div><select id="mode"><option value="tdm">Командный бой</option><option value="bomb">Закладка бомбы</option></select><button id="play">Найти матч</button><button id="friendsBtn">Друзья и пати</button><button id="ratingBtn">Рейтинг</button><button id="prof">Профиль</button><button class="cfg">Настройки</button><button id="logout">Выйти из аккаунта</button></div>
 <div id="profile" class="panel" hidden></div>
+<div id="social" class="panel" hidden></div>
+<div id="rating" class="panel" hidden></div>
+<div id="invite" class="panel" style="z-index:6;top:auto;bottom:50px;transform:translateX(-50%)" hidden><p id="invtext"></p><button id="yes">Принять</button><button id="no">Отклонить</button></div>
 <div id="err" class="h" style="bottom:16px;width:100%;text-align:center;z-index:5"></div>
 <div id="hud" hidden><div id="haze" style="position:fixed;inset:0;background:#a9adb2;opacity:0;pointer-events:none"></div><div id="top" class="h"></div><div id="hp" class="h"></div><div id="am" class="h"></div><div id="cr" class="h">+</div><div id="feed" class="h"></div><div id="msg" class="h"></div><div id="chat" class="h" style="left:24px;bottom:96px;width:360px;font-size:15px"><div id="log"></div><input id="say" maxlength="120" autocomplete="off" hidden></div><canvas id="mini" class="h" width="231" height="171" style="left:12px;top:62px;border:2px solid #fff6;border-radius:6px;opacity:.9"></canvas><div id="hurt"></div><div id="scope" style="position:fixed;inset:0;pointer-events:none;background:linear-gradient(#0000 calc(50% - 1px),#000 50%,#0000 calc(50% + 1px)),linear-gradient(90deg,#0000 calc(50% - 1px),#000 50%,#0000 calc(50% + 1px)),radial-gradient(circle,#0000 38vmin,#000 39vmin)" hidden></div><div id="flash" style="position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none"></div></div>
 <div id="board" class="panel" hidden></div>
@@ -290,21 +293,54 @@ $('form').onsubmit=e=>{e.preventDefault();say('Подключение…');conne
 $('play').onclick=()=>{audio();done=false;say('');connect({t:'join',mode:$('mode').value})};
 $('prof').onclick=()=>send({t:'profile'});
 $('logout').onclick=()=>{send({t:'logout'});remember();const s=ws;ws=null;s.close();user=null;menu()};
+let soc={friends:[],party:null},inv=0,myCode='';
+// execCommand работает и по обычному http, где navigator.clipboard недоступен
+$('code').onclick=()=>{const t=document.createElement('textarea');t.value=myCode;t.style.userSelect='text';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();say(ok?'Код скопирован':'Ваш код: '+myCode)};
+$('friendsBtn').onclick=()=>{$('menu').hidden=true;$('social').hidden=false;drawSocial();send({t:'social'})};
+$('ratingBtn').onclick=()=>send({t:'rating'});
+function drawSocial(){
+ const {friends,party,me}=soc,lead=!party||party.leader===me,typed=$('fnick')?.value||'';
+ const btn=(a,id,label)=>`<button data-a="${a}" data-id="${id}">${label}</button>`,list=(title,items,row)=>items.length?`<h3>${title}</h3>`+items.map(row).join(''):'';
+ $('social').innerHTML='<h2>Друзья и пати</h2>'
+ +(party?list(`Пати ${party.members.length}/5`,party.members,m=>`<div>${m.id===party.leader?'★ ':''}${m.nick} <small>#${m.code}</small></div>`)+btn('unparty',0,'Выйти из пати'):'')
+ +list('Заявки в друзья',friends.filter(f=>!f.ok&&!f.mine),f=>`<div>${f.nick} <small>#${f.code}</small>${btn('accept',f.id,'Принять')}${btn('unfriend',f.id,'Отклонить')}</div>`)
+ +list('Друзья',friends.filter(f=>f.ok),f=>`<div>${f.online?'🟢':'⚪'} ${f.nick} <small>#${f.code}</small>${f.busy?' (в матче)':''}${lead&&f.online&&!f.busy&&!party?.members.some(m=>m.id===f.id)&&(party?.members.length||1)<5?btn('invite',f.id,'Позвать в пати'):''}${btn('unfriend',f.id,'Удалить из друзей')}</div>`)
+ +list('Отправленные заявки',friends.filter(f=>!f.ok&&f.mine),f=>`<div>${f.nick} <small>#${f.code}</small>${btn('unfriend',f.id,'Отменить')}</div>`)
+ +'<input id="fnick" maxlength="8" placeholder="Код игрока">'+btn('friend',0,'Добавить в друзья')+btn('back',0,'Назад');
+ $('fnick').value=typed;
+}
+$('social').onclick=e=>{const a=e.target.dataset.a;if(!a)return;say('');
+ if(a==='back')return menu();
+ if(a==='friend'){send({t:a,code:$('fnick').value});$('fnick').value=''}else send({t:a,id:+e.target.dataset.id});
+};
+$('yes').onclick=()=>{audio();$('invite').hidden=true;send({t:'answer',id:inv,yes:true})};
+$('no').onclick=()=>{$('invite').hidden=true;send({t:'answer',id:inv,yes:false})};
+function showRating(m){
+ const row=x=>`<tr${x.id===m.me?' style="color:#ffc43d"':''}><td>${x.place}<td>${x.nick} <small>#${x.code}</small><td>${x.score}<td>${x.n}<td>${x.kd.toFixed(2)}<td>${Math.round(x.dmg)}`;
+ $('rating').innerHTML=`<h2>Рейтинг за 30 дней</h2><table><tr><th>#<th>Игрок<th>Очки<th>Матчи<th>K/D<th>Урон</tr>${m.top.map(row).join('')}${m.mine?.place>50?row(m.mine):''}</table>${m.mine?'':'<p>Вы появитесь в таблице после 3 матчей за месяц.</p>'}<p><small>Очки: K/D × 400 + убийства × 20 + урон × 0,2 (в среднем за матч)</small></p><button id="rback">Назад</button>`;
+ $('menu').hidden=true;$('rating').hidden=false;$('rback').onclick=menu;
+}
 function showProfile(m){
  const avg=v=>m.n?(v/m.n).toFixed(1):'0',MODE={tdm:'Командный бой',bomb:'Закладка бомбы'},END={win:'Победа',loss:'Поражение',draw:'Ничья',left:'Вышел',stop:'Прерван'};
- $('profile').innerHTML=`<h2>${user}</h2><p>Часов в игре: ${(m.seconds/3600).toFixed(2)}<br>Матчей: ${m.n}<br>Убийств: ${m.k}, смертей: ${m.d}<br>Средний урон за матч: ${avg(m.dmg)}<br>Средний K/D: ${(m.k/(m.d||1)).toFixed(2)}<br>Убийств за матч в среднем: ${avg(m.k)}<br>Любимый режим: ${MODE[m.fav]||'—'}</p><h3>Последние 10 матчей</h3><table><tr><th>Дата<th>Режим<th>Итог<th>У / С<th>Урон</tr>${m.last.map(x=>`<tr><td>${new Date(x.at).toLocaleDateString('ru')}<td>${MODE[x.mode]}<td>${END[x.result]}<td>${x.k} / ${x.d}<td>${x.dmg}`).join('')}</table><button id="pback">Назад</button>`;
+ $('profile').innerHTML=`<h2>${user}</h2><p>Код игрока: ${myCode}<br>Часов в игре: ${(m.seconds/3600).toFixed(2)}<br>Матчей: ${m.n}<br>Убийств: ${m.k}, смертей: ${m.d}<br>Средний урон за матч: ${avg(m.dmg)}<br>Средний K/D: ${(m.k/(m.d||1)).toFixed(2)}<br>Убийств за матч в среднем: ${avg(m.k)}<br>Любимый режим: ${MODE[m.fav]||'—'}<br>Рейтинг за месяц: ${m.rating?m.rating.score+' (место '+m.rating.place+')':'нужно 3 матча за месяц'}</p><h3>Последние 10 матчей</h3><table><tr><th>Дата<th>Режим<th>Итог<th>У / С<th>Урон</tr>${m.last.map(x=>`<tr><td>${new Date(x.at).toLocaleDateString('ru')}<td>${MODE[x.mode]}<td>${END[x.result]}<td>${x.k} / ${x.d}<td>${x.dmg}`).join('')}</table><button id="pback">Назад</button>`;
  $('menu').hidden=true;$('profile').hidden=false;$('pback').onclick=menu;
 }
-function menu(){st=null;closeChat();$('log').textContent='';flying.clear();loot.clear();loot.userData.key='';$('shop').hidden=true;clearSmoke();bombMesh.visible=kitMesh.visible=false;ambient();document.exitPointerLock();$('menu').hidden=!user;$('auth').hidden=!!user;$('profile').hidden=true;$('hud').hidden=$('board').hidden=$('pause').hidden=$('opts').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
+function menu(){st=null;closeChat();$('log').textContent='';flying.clear();loot.clear();loot.userData.key='';$('shop').hidden=true;clearSmoke();bombMesh.visible=kitMesh.visible=false;ambient();document.exitPointerLock();$('menu').hidden=!user;$('social').hidden=$('rating').hidden=true;if(!user)$('invite').hidden=true;$('auth').hidden=!!user;$('profile').hidden=true;$('hud').hidden=$('board').hidden=$('pause').hidden=$('opts').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
 const table=list=>'<table><tr><th>Пинг<th>Игрок<th>Убийства<th>Смерти<th>Урон</tr>'+[...list].sort((a,b)=>a.team-b.team||b.k-a.k).map(p=>`<tr class="t${p.team}"><td>${p.ping??'—'} мс<td>${p.name}<td>${p.k}<td>${p.d}<td>${p.dmg??'—'}`).join('')+'</table>';
 function on(m){
  if(m.t==='err')return say(m.text);
  if(m.t==='expired'){remember();menu();return say('Сессия истекла, войдите снова')}
- if(m.t==='user'){remember(m.token);user=m.nick;$('who').textContent=user;$('pass').value=$('pass2').value='';say('');return menu()}
+ if(m.t==='user'){remember(m.token);user=m.nick;myCode=m.code;$('code').textContent='Мой код: '+myCode+' (скопировать)';$('who').textContent=user;$('pass').value=$('pass2').value='';say('');return menu()}
  if(m.t==='renamed'){user=m.nick;$('who').textContent=user;return say('Никнейм изменён')}
  if(m.t==='profile')return showProfile(m);
+ if(m.t==='social'){soc=m;const n=m.friends.filter(f=>!f.ok&&!f.mine).length;
+  $('friendsBtn').textContent='Друзья и пати'+(n?' (заявок: '+n+')':'');
+  $('pty').textContent=m.party?'Пати: '+m.party.members.map(x=>(x.id===m.party.leader?'★ ':'')+x.nick).join(', '):'';
+  if(!$('social').hidden)drawSocial();return}
+ if(m.t==='invite'){if(!playing){inv=m.id;$('invtext').textContent=m.nick+' #'+m.code+' зовёт вас в пати';$('invite').hidden=false}return}
+ if(m.t==='rating')return showRating(m);
  if(m.t==='joined')playing=true;else if(!playing)return;
- if(m.t==='joined'){$('profile').hidden=true;id=m.id;myTeam=m.team;$('menu').hidden=true;$('hud').hidden=false;$('err').textContent='';guns=m.guns;mode=m.mode;prev1=null;equip('2');
+ if(m.t==='joined'){done=false;$('profile').hidden=$('social').hidden=$('rating').hidden=$('invite').hidden=$('board').hidden=true;id=m.id;myTeam=m.team;$('menu').hidden=true;$('hud').hidden=false;$('err').textContent='';guns=m.guns;mode=m.mode;prev1=null;equip('2');
   meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme);drawPlan();ambient(m.map.theme);sites=m.map.sites||[];
   for(const [x1,z1,x2,z2] of m.map.gates){
    const g=new T.Group(),len=Math.hypot(x2-x1,z2-z1);g.position.set((x1+x2)/2,0,(z1+z2)/2);g.rotation.y=Math.atan2(z1-z2,x2-x1);deco.add(g);
@@ -470,7 +506,7 @@ R.setAnimationLoop(now=>{
   $('hp').textContent=waiting?'':'♥ '+st.hp+(st.b.mine?' 💣':'')+(st.b.kit?' 🧰':'')+(st.armor?' 🛡'+(st.armor>1?'+':''):'')+(mode==='bomb'?'  $'+st.money:'');
   const it=st.inv[weapon],am=(weapon==='knife'?'Нож':weapon==='nade'?ICON[gk]:it?guns[it.id].name+' '+(st.reloading?'перезарядка':it.mag+' / '+it.res):'')+'<br>'+['frag','smoke','flash'].filter(k=>st.nades[k]).map(k=>`<span style="opacity:${weapon==='nade'&&gk===k?1:.45}">${ICON[k]}</span>`).join('');
   if(am!==hud)$('am').innerHTML=hud=am;
-  $('msg').textContent=waiting?(st.time?'Матч начнётся через '+st.time:'Поиск игроков: '+st.players.length):st.phase==='freeze'?'Приготовьтесь. B: покупка':!alive?'Вы выбыли, ждите следующий раунд':!document.pointerLockElement?'Щёлкните, чтобы играть':'';
+  $('msg').textContent=waiting?(st.time?'Матч начнётся через '+st.time:(soc.party?'Ждём соперников для пати: ':'Поиск игроков: ')+st.players.length):st.phase==='freeze'?'Приготовьтесь. B: покупка':!alive?'Вы выбыли, ждите следующий раунд':!document.pointerLockElement?'Щёлкните, чтобы играть':'';
  }
  if(st&&st.hp>0&&st.phase==='live'){
   const b=st.b,near=(q,d)=>q&&Math.hypot(q[0]-pos.x,q[1]-pos.y,q[2]-pos.z)<d;

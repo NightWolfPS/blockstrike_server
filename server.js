@@ -140,18 +140,25 @@ const team=(r,t)=>r.players.filter(p=>p.team===t);
 const total=r=>r.mode==='bomb'?24:20,toWin=r=>r.mode==='bomb'?13:10;
 const stats=r=>r.players.map(p=>({name:p.name,ping:p.ping,team:p.team,k:p.k,d:p.d,dmg:p.dmg}));
 
-function join(p,mode){
- let r=[...rooms].find(r=>r.mode===mode&&r.players.length<MAX);
+// group: один игрок или вся пати, она всегда попадает в одну команду
+function join(group,mode){
+ const n=group.length,side=r=>[0,1].filter(t=>{const size=team(r,t).length+n;return size<=MAX/2&&(n===1||r.phase==='wait'||size-team(r,1-t).length<=1)}).sort((a,b)=>team(r,a).length-team(r,b).length)[0];
+ let r=[...rooms].find(r=>r.mode===mode&&r.players.length+n<=MAX&&side(r)!==undefined);
  if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%BOMBS.length]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
- p.team=team(r,0).length<=team(r,1).length?0:1;
- Object.assign(p,{room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,sure:0,nades:{}});
- r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
+ const t=side(r);
+ for(const p of group){
+  Object.assign(p,{joined:Date.now(),team:t,room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,sure:0,nades:{}});
+  r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
+ }
+}
+// выравниваем команды, не разрывая пати
+function balance(r){
+ for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1){const p=team(r,t).filter(p=>!p.party).pop();if(!p)break;p.team=1-t}
 }
 function startRound(r){
  // смена сторон после 12-го раунда: счёт переезжает вместе с игроками
  if(r.mode==='bomb'&&r.round===12){r.players.forEach(p=>p.team^=1);r.score.reverse()}
- // выравниваем команды
- for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1)team(r,t).pop().team=1-t;
+ balance(r);
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
  const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z])=>[x,0,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
@@ -162,6 +169,7 @@ function startRound(r){
  if(r.mode==='bomb')for(const [k,t] of [['bomb',0],['kit',1]]){const l=team(r,t);if(l.length)l[Math.random()*l.length|0][k]=true}
 }
 const online=new Map(),tries=new Map();
+const social=require('./social')({db,online,send,join});
 function save(p,result){
  db.addTime(p.uid,(Date.now()-p.joined)/1000);
  if(p.room.round>0)db.addMatch(p.uid,p.room.mode,result,p.k,p.d,p.dmg);
@@ -170,7 +178,7 @@ function leave(p){const r=p.room;if(!r)return;save(p,'left');drop(r,p);r.players
 function report(p,e){if(!e.expected)console.error(e);send(p,{t:'err',text:e.expected?e.message:'Ошибка сервера'})}
 function enter(p,u,token){
  const old=online.get(u.id);if(old){leave(old);old.ws.close()}
- online.set(u.id,p);p.uid=u.id;p.name=u.nick;p.session=token;send(p,{t:'user',nick:u.nick,token});
+ online.set(u.id,p);p.uid=u.id;p.name=u.nick;p.code=u.code;p.session=token;send(p,{t:'user',nick:u.nick,code:u.code,token});social.entered(p);
 }
 // лимиты по IP: 10 неудачных попыток в минуту и 10 новых аккаунтов в час; удачный вход лимит не расходует
 // место занимается заранее, чтобы пачка одновременных запросов не обошла лимит
@@ -287,7 +295,9 @@ setInterval(()=>{
  for(const r of rooms){
   if(!r.players.length){rooms.delete(r);continue}
   if(r.phase==='wait'){
-   if(r.players.length<MIN)r.until=0;
+   balance(r);
+   // с пати матч начинается только при равных командах
+   if(r.players.length<MIN||(r.players.some(p=>p.party)&&Math.abs(team(r,0).length-team(r,1).length)>1))r.until=0;
    else if(!r.until)r.until=now+8000;
    else if(now>r.until)startRound(r);
   }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.liveAt=now;r.until=now+120000}
@@ -325,9 +335,9 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   }
   if(!p.uid)return;
   if(m.t==='logout'){db.endSession(p.session);leave(p);return ws.close()}
-  if(m.t==='join'){if(!p.room){p.joined=Date.now();join(p,m.mode==='bomb'?'bomb':'tdm')}return}
+  if(social.handle(p,m))return;
   if(m.t==='leave')return leave(p);
-  if(m.t==='profile')return send(p,{t:'profile',...db.profile(p.uid)});
+  if(m.t==='profile')return send(p,{t:'profile',...db.profile(p.uid),rating:social.place(p.uid)});
   if(m.t==='rename'&&!p.room){
    try{p.name=db.rename(p.uid,m.nick);send(p,{t:'renamed',nick:p.name})}catch(e){report(p,e)}
    return;
@@ -358,7 +368,7 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   const it=p.inv?.[p.w];
   if(m.t==='reload'&&it&&!p.rel&&it.mag<G[it.id].mag&&it.res>0){p.rel=Date.now()+G[it.id].reload;p.relW=p.w}
  }catch(e){console.error('Плохое сообщение:',e.message)}});
- ws.on('close',()=>{leave(p);if(online.get(p.uid)===p)online.delete(p.uid)});
+ ws.on('close',()=>{leave(p);social.gone(p)});
 });
 server.listen(PORT,process.env.HOST||undefined,()=>console.log('Сервер: http://localhost:'+PORT));
 // при остановке сервера записываем время и статистику идущих матчей
