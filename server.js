@@ -318,7 +318,19 @@ setInterval(()=>{
   }
  }
 },50);
-const server=http.createServer((q,res)=>fs.readFile(__dirname+'/public/index.html',(e,html)=>{res.writeHead(e?500:200,{'Content-Type':'text/html; charset=utf-8'});res.end(e?'Не найден public/index.html':html)}));
+const server=http.createServer((q,res)=>{
+ if(q.url.startsWith('/sounds/')){
+  // отдаются только файлы, которые реально лежат в public/sounds
+  const dir=__dirname+'/public/sounds/',name=q.url.slice(8);
+  return fs.readdir(dir,(e,all)=>{
+   const list=(all||[]).filter(f=>/^\w+\.(ogg|mp3|wav)$/.test(f));
+   if(name==='list')return res.end(JSON.stringify(list));
+   if(!list.includes(name)){res.writeHead(404);return res.end()}
+   fs.readFile(dir+name,(err,data)=>{res.writeHead(err?500:200);res.end(err?'':data)});
+  });
+ }
+ fs.readFile(__dirname+'/public/index.html',(e,html)=>{res.writeHead(e?500:200,{'Content-Type':'text/html; charset=utf-8'});res.end(e?'Не найден public/index.html':html)});
+});
 new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
  const p={ws,id:nextId++,room:null,ip:ipOf(req),ping:0};
  const timer=setInterval(()=>ws.readyState===1&&ws.ping(String(Date.now())),2000);
