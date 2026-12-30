@@ -6,10 +6,10 @@ input,button,select{display:block;box-sizing:border-box;width:100%;margin:8px 0;
 .h{position:fixed;text-shadow:0 2px 3px #000}#top{top:10px;width:100%;text-align:center;font-size:22px}#hp{left:24px;bottom:20px;font-size:40px}#am{right:24px;bottom:20px;font-size:30px;text-align:right}
 #cr{left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px}#feed{right:12px;top:60px;text-align:right}#msg{width:100%;top:30%;text-align:center;font-size:28px}
 #hurt{position:fixed;inset:0;box-shadow:inset 0 0 120px red;opacity:0;pointer-events:none}
-td,th{padding:3px 12px}.t0{color:#ff6b5e}.t1{color:#5eb0ff}[hidden]{display:none!important}#shop button{display:inline-block;width:48%;margin:1%}#shop button:disabled{opacity:.4}#shop h4{margin:8px 0 0}
+td,th{padding:3px 12px}.t0{color:#ff6b5e}.t1{color:#5eb0ff}[hidden]{display:none!important}#shop .cols{display:grid;grid-template-columns:repeat(6,minmax(130px,1fr));gap:8px;align-items:start}#shop button{margin:4px 0;padding:9px 4px;font-size:15px}#shop button:disabled{opacity:.4}#shop h4{margin:4px 0;text-align:center;font-size:14px}.online{text-align:center;opacity:.75;font-size:14px}
 </style>
-<div id="auth" class="panel"><h1>Block Strike</h1><form id="form"><input id="email" type="email" placeholder="Почта" autocomplete="email" required><input id="rnick" maxlength="16" placeholder="Никнейм" hidden><input id="pass" type="password" placeholder="Пароль" required><input id="pass2" type="password" placeholder="Пароль ещё раз" hidden><button id="go">Войти</button></form><button id="swap">Регистрация</button></div>
-<div id="menu" class="panel" hidden><h1>Block Strike</h1><h3 id="who"></h3><button id="code"></button><div id="pty"></div><select id="mode"><option value="tdm">Командный бой</option><option value="bomb">Закладка бомбы</option></select><button id="play">Найти матч</button><button id="friendsBtn">Друзья и пати</button><button id="ratingBtn">Рейтинг</button><button id="prof">Профиль</button><button class="cfg">Настройки</button><button id="logout">Выйти из аккаунта</button></div>
+<div id="auth" class="panel"><h1>Block Strike</h1><div class="online"></div><form id="form"><input id="email" type="email" placeholder="Почта" autocomplete="email" required><input id="rnick" maxlength="16" placeholder="Никнейм" hidden><input id="pass" type="password" placeholder="Пароль" required><input id="pass2" type="password" placeholder="Пароль ещё раз" hidden><button id="go">Войти</button></form><button id="swap">Регистрация</button></div>
+<div id="menu" class="panel" hidden><h1>Block Strike</h1><div class="online"></div><h3 id="who"></h3><button id="code"></button><div id="pty"></div><select id="mode"><option value="tdm">Командный бой</option><option value="bomb">Закладка бомбы</option></select><button id="play">Найти матч</button><button id="friendsBtn">Друзья и пати</button><button id="ratingBtn">Рейтинг</button><button id="prof">Профиль</button><button class="cfg">Настройки</button><button id="logout">Выйти из аккаунта</button></div>
 <div id="profile" class="panel" hidden></div>
 <div id="social" class="panel" hidden></div>
 <div id="rating" class="panel" hidden></div>
@@ -17,7 +17,7 @@ td,th{padding:3px 12px}.t0{color:#ff6b5e}.t1{color:#5eb0ff}[hidden]{display:none
 <div id="err" class="h" style="bottom:16px;width:100%;text-align:center;z-index:5"></div>
 <div id="hud" hidden><div id="haze" style="position:fixed;inset:0;background:#a9adb2;opacity:0;pointer-events:none"></div><div id="top" class="h"></div><div id="hp" class="h"></div><div id="am" class="h"></div><div id="cr" class="h">+</div><div id="feed" class="h"></div><div id="msg" class="h"></div><div id="chat" class="h" style="left:24px;bottom:96px;width:360px;font-size:15px"><div id="log"></div><input id="say" maxlength="120" autocomplete="off" hidden></div><canvas id="mini" class="h" width="231" height="171" style="left:12px;top:62px;border:2px solid #fff6;border-radius:6px;opacity:.9"></canvas><div id="hurt"></div><div id="scope" style="position:fixed;inset:0;pointer-events:none;background:linear-gradient(#0000 calc(50% - 1px),#000 50%,#0000 calc(50% + 1px)),linear-gradient(90deg,#0000 calc(50% - 1px),#000 50%,#0000 calc(50% + 1px)),radial-gradient(circle,#0000 38vmin,#000 39vmin)" hidden></div><div id="flash" style="position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none"></div></div>
 <div id="board" class="panel" hidden></div>
-<div id="shop" class="panel" style="width:560px;max-width:92vw" hidden></div>
+<div id="shop" class="panel" style="width:1100px;max-width:96vw;box-sizing:border-box" hidden></div>
 <div id="opts" class="panel" style="z-index:4" hidden></div>
 <div id="pause" class="panel" style="z-index:3" hidden><h2>Меню</h2><p>Матч продолжается без паузы.</p><button id="resume">Продолжить</button><button class="cfg">Настройки</button><button id="quit">Выйти из игры</button></div>
 <script type="module">
@@ -117,7 +117,7 @@ function click(d,sr,at,f,amp){
 }
 // яркость, длина удара, бас, его длина, хвост эха, перегруз, передёргивание затвора, громкость
 const GUNS={glock:[3200,.03,190,.045,.11,2.2,0,.5],usp:[1300,.028,130,.03,.07,1.3,0,.3],p250:[2400,.04,160,.055,.13,2.4,0,.52],deagle:[1700,.075,95,.12,.28,3.2,0,.7],
-mp9:[3800,.022,210,.035,.09,2,0,.42],p90:[4600,.018,250,.03,.1,1.8,0,.42],galil:[2100,.05,125,.07,.18,2.6,0,.58],ak47:[1600,.07,100,.09,.22,3.4,0,.66],m4a4:[2800,.05,135,.065,.18,2.6,0,.58],
+mp9:[3800,.022,210,.035,.09,2,0,.42],p90:[4600,.018,250,.03,.1,1.8,0,.42],galil:[2100,.05,125,.07,.18,2.6,0,.58],ak47:[1600,.07,100,.09,.22,3.4,0,.66],nova:[1400,.1,80,.14,.3,3.6,.45,.75],xm1014:[1700,.085,90,.11,.26,3.4,0,.7],m4a4:[2800,.05,135,.065,.18,2.6,0,.58],
 ssg08:[2300,.065,115,.09,.4,3,.4,.72],awp:[1100,.13,65,.22,.6,4,.55,.9]};
 function gunRecipe([cut,tau,bass,bt,tail,drive,bolt],quiet){return[tail*4+(bolt?1:.2),(d,sr)=>{
  burst(d,sr,0,quiet?.002:.004,quiet?3000:14000,quiet?.2:.8,1500);
@@ -206,6 +206,7 @@ function gun(type){
   if(type==='p90')box(g,.06,.04,.3,0,.1,-.14,'#8fb3b0');
   if(c==='x'){cyl(g,.037,.28,'#111318',0,.135,-.22,1);cyl(g,.052,.06,'#111318',0,.135,-.38,1);cyl(g,.046,.05,'#111318',0,.135,-.07,1);for(const s of [-1,1])limb(g,.01,dk,[0,-.02,-l*.75],[s*.1,-.16,-l*.8])}
   if(type==='usp')cyl(g,.032,.18,dk,0,.015,-l-.15,1)}
+ if(info?.pellets){g.mag.visible=false;cyl(g,.022,.34,'#14161a',0,-.035,-.3,1);box(g,.08,.06,.16,0,-.038,-.31,type==='nova'?'#8a5a30':'#4a515c')}
  return g;
 }
 function soldier(p){
@@ -331,9 +332,13 @@ const idOf=w=>w==='knife'||w==='nade'?w:st?.inv[w]?.id;
 const best=()=>st?.inv[1]?'1':st?.inv[2]?'2':'knife';
 function shop(){
  const free=mode!=='bomb',btn=(id,label,cost,info='')=>`<button data-i="${id}" ${!free&&st.money<cost?'disabled':''}>${label}<br><small>${free?'':'$'+cost+' '}${info}</small></button>`;
- $('shop').innerHTML=`<h2>${free?'Арсенал':'Покупка: $'+st.money}</h2><h4>Броня</h4>`+btn('vest','Жилет',650)+btn('helmet','Жилет и шлем',st.armor===1?350:1000)
- +Object.entries({p:'Пистолеты',s:'Пистолеты-пулемёты',r:'Автоматы',x:'Снайперские винтовки'}).map(([c,t])=>`<h4>${t}</h4>`+Object.entries(guns).filter(([,g])=>g.cat===c).map(([i,g])=>btn(i,g.name,g.price,`урон ${g.dmg}, обойма ${g.mag}, ${Math.round(60000/g.rate)} в мин`)).join('')).join('')
- +'<h4>Гранаты</h4>'+['frag','smoke','flash'].map(k=>btn(k,ICON[k]+(st.nades[k]?' ✓':''),PRICE[k])).join('')+'<button data-i="close">Закрыть (B)</button>';
+ const col=(title,items)=>`<div><h4>${title}</h4>${items}</div>`;
+ const weapons=c=>Object.entries(guns).filter(([,g])=>g.cat===c).map(([i,g])=>btn(i,g.name,g.price,`урон ${g.dmg}${g.pellets?'×'+g.pellets:''}<br>обойма ${g.mag}, ${Math.round(60000/g.rate)} в мин`)).join('');
+ $('shop').innerHTML=`<h2>${free?'Арсенал':'Покупка: $'+st.money}</h2><div class="cols">`
+ +col('Броня',btn('vest','Жилет',650)+btn('helmet','Жилет и шлем',st.armor===1?350:1000))
+ +col('Пистолеты',weapons('p'))+col('ПП и дробовики',weapons('s'))+col('Автоматы',weapons('r'))+col('Снайперские',weapons('x'))
+ +col('Гранаты',['frag','smoke','flash'].map(k=>btn(k,ICON[k]+(st.nades[k]?' ✓':''),PRICE[k])).join(''))
+ +'</div><button data-i="close">Закрыть (B)</button>';
 }
 function toggleShop(){
  if(!$('shop').hidden){$('shop').hidden=true;return lock()}
@@ -436,7 +441,7 @@ function on(m){
   others.forEach((o,k)=>{if(!m.players.some(p=>p.id===k)){scene.remove(o);others.delete(k)}});
   for(const [o,q] of [[bombMesh,m.b.planted||m.b.items.bomb],[kitMesh,m.b.items.kit]]){o.visible=!!q;if(q)o.position.set(...q)}
  }
- if(m.t==='shot'&&m.w!=='knife'){const l=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(...m.from).add(new T.Vector3(0,-.2,0)),new T.Vector3(...m.to)]),new T.LineBasicMaterial({color:'#ffe37a'}));scene.add(l);setTimeout(()=>{scene.remove(l);l.geometry.dispose()},60)}
+ if(m.t==='shot'&&m.w!=='knife')for(const to of [m.to,...m.more]){const l=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(...m.from).add(new T.Vector3(0,-.2,0)),new T.Vector3(...to)]),new T.LineBasicMaterial({color:'#ffe37a'}));scene.add(l);setTimeout(()=>{scene.remove(l);l.geometry.dispose()},60)}
  if(m.t==='hit'){$('cr').textContent=m.head?'✸':'✕';setTimeout(()=>$('cr').textContent='+',150)}
  if(m.t==='hurt'){$('hurt').style.opacity=1;setTimeout(()=>$('hurt').style.opacity=0,200)}
  if(m.t==='chat'){const d=document.createElement('div'),n=document.createElement('span');n.className='t'+m.team;n.textContent=(m.dead?'[выбыл] ':'')+(m.only?'[команде] ':'')+m.name+': ';d.append(n,m.text);$('log').append(d);while($('log').children.length>7)$('log').firstChild.remove();setTimeout(()=>d.remove(),12000)}
@@ -550,6 +555,12 @@ function animate(o,now,dt){
  o.hand.position.z=-.36+(knife?-k*.25:k*.09);
  o.hand.rotation.set(o.reload?-.6:knife?-k*1.2:k*.18,0,o.reload?.6+Math.sin(now/110)*.25:0);
 }
+// сколько игроков сейчас в игре; спрашиваем, только пока открыт вход или меню
+function pollOnline(){
+ if($('auth').hidden&&$('menu').hidden)return;
+ fetch('online').then(r=>r.text()).then(n=>document.querySelectorAll('.online').forEach(e=>e.textContent='Игроков онлайн: '+n)).catch(()=>{});
+}
+setInterval(pollOnline,4000);pollOnline();
 // восстанавливаем вход после обновления страницы
 let token;try{token=localStorage.getItem('bs-session')}catch{}
 if(token&&location.host){$('auth').hidden=true;say('Вход…');connect({t:'resume',token})}

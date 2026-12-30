@@ -95,16 +95,19 @@ p250 p 300 39 170 13 39 2000 .007 .018 .025 0 1 P250
 deagle p 700 60 300 7 35 2200 .005 .045 .05 0 .95 Desert Eagle
 mp9 s 1250 24 70 30 90 2100 .013 .005 .01 1 1 MP9
 p90 s 2350 22 66 50 100 3300 .015 .004 .012 1 .96 P90
+nova s 1050 14 900 8 32 3500 .075 0 .02 0 .93 Nova
+xm1014 s 2000 12 350 7 32 3200 .085 .004 .02 1 .91 XM1014
 galil r 1800 28 90 35 90 2600 .01 .007 .04 1 .92 Galil AR
 ak47 r 2700 36 100 30 90 2400 .008 .01 .045 1 .9 AK-47
 m4a4 r 2900 32 90 30 90 3000 .006 .007 .04 1 .92 M4A4
 ssg08 x 1700 88 1250 10 40 3000 .07 0 .03 0 .95 SSG 08
 awp x 4750 115 1450 5 20 3600 .09 0 .08 0 .82 AWP`.split('\n').map(l=>{const [id,cat,...a]=l.split(' '),k='price dmg rate mag res reload spread bloom move auto speed'.split(' ');return[id,{cat,slot:cat==='p'?2:1,name:a.slice(11).join(' '),...Object.fromEntries(k.map((n,i)=>[n,+a[i]]))}]}));
+G.nova.pellets=9;G.xm1014.pellets=6;
 const PRICE={frag:300,smoke:300,flash:200,vest:650,helmet:1000};
 const newGun=id=>({id,mag:G[id].mag,res:G[id].res});
 function spread(p,now){const g=G[p.inv?.[p.w]?.id];return g?(g.cat==='x'&&p.scoped?.0004:g.spread)+Math.max(0,p.bloom-(now-p.shot)*.00004)+(now-p.walk<150?g.move:0):0}
 // точный первый выстрел: стоя, раз в 2 секунды; кроме этих стволов
-const NO_SURE=['p90','awp','ssg08','deagle'];
+const NO_SURE=['p90','awp','ssg08','deagle','nova','xm1014'];
 const ready=(p,now)=>{const id=p.inv?.[p.w]?.id;return!!id&&!NO_SURE.includes(id)&&now-p.walk>=150&&now-p.sure>=2000};
 function loadout(r,p){
  const fresh=r.mode==='bomb'&&(r.round===1||r.round===13),base=p.team?'usp':'glock';
@@ -242,20 +245,30 @@ function fire(p,d){
  const sure=ready(p,now),s=sure?0:spread(p,now);
  if(sure)p.sure=now;
  if(g){p.bloom=Math.min(.06,Math.max(0,p.bloom-(now-p.shot)*.00004)+g.bloom);p.shot=now}
- d=d.map(v=>v+(Math.random()*2-1)*s);const l2=Math.hypot(...d);d=d.map(v=>v/l2);
- let best=w.range||100,hit=null,head=false;
- for(const [x,z,bw,bd,y,h] of r.map.boxes)best=Math.min(best,ray(o,d,[x-bw/2,y,z-bd/2],[x+bw/2,y+h,z+bd/2]));
- for(const q of r.players){
-  if(q.team===p.team||q.hp<=0)continue;
-  const [x,y,z]=q.pos;
-  for(const [s,lo,hi,isHead] of q.duck?[[.45,0,.95,false],[.28,.95,1.45,true]]:[[.45,0,1.4,false],[.28,1.4,1.9,true]]){
-   const t=ray(o,d,[x-s,y+lo,z-s],[x+s,y+hi,z+s]);
-   if(t<best){best=t;hit=q;head=isHead}
+ const ends=[],hurt=new Map();
+ // у дробовика за выстрел летит несколько дробин
+ for(let k=0;k<(g?.pellets||1);k++){
+  let aim=d.map(v=>v+(Math.random()*2-1)*s);const l=Math.hypot(...aim);aim=aim.map(v=>v/l);
+  let best=w.range||100,hit=null,head=false;
+  for(const [x,z,bw,bd,y,h] of r.map.boxes)best=Math.min(best,ray(o,aim,[x-bw/2,y,z-bd/2],[x+bw/2,y+h,z+bd/2]));
+  for(const q of r.players){
+   if(q.team===p.team||q.hp<=0)continue;
+   const [x,y,z]=q.pos;
+   for(const [rad,lo,hi,isHead] of q.duck?[[.45,0,.95,false],[.28,.95,1.45,true]]:[[.45,0,1.4,false],[.28,1.4,1.9,true]]){
+    const t=ray(o,aim,[x-rad,y+lo,z-rad],[x+rad,y+hi,z+rad]);
+    if(t<best){best=t;hit=q;head=isHead}
+   }
   }
+  ends.push(o.map((v,i)=>v+aim[i]*best));
+  if(!hit)continue;
+  const sum=hurt.get(hit)||{n:0,head:false};
+  // урон дроби падает дальше 7 метров
+  sum.n+=w.dmg*(head?(g?(g.pellets?1.5:3):2):1)*(g?.pellets?Math.max(.2,1-Math.max(0,best-7)/25):1);
+  sum.head||=head;hurt.set(hit,sum);
  }
  const id=g?it.id:'knife';
- all(r,{t:'shot',id:p.id,w:id,from:o,to:o.map((v,i)=>v+d[i]*best)});
- if(hit)damage(r,p,hit,w.dmg*(head?(g?3:2):1),id,head);
+ all(r,{t:'shot',id:p.id,w:id,from:o,to:ends[0],more:ends.slice(1)});
+ for(const [q,sum] of hurt)damage(r,p,q,sum.n,id,sum.head);
 }
 function damage(r,p,q,n,w,head){
  if(q.armor&&(!head||q.armor===2))n*=.65;
@@ -319,6 +332,7 @@ setInterval(()=>{
  }
 },50);
 const server=http.createServer((q,res)=>{
+ if(q.url==='/online')return res.end(String(online.size));
  if(q.url.startsWith('/sounds/')){
   // отдаются только файлы, которые реально лежат в public/sounds
   const dir=__dirname+'/public/sounds/',name=q.url.slice(8);
