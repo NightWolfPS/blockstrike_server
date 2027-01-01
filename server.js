@@ -2,21 +2,33 @@ const db=require('./db'),http=require('http'),fs=require('fs'),{WebSocketServer}
 const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10;
 // [x,z,ширина,глубина,низ,высота,тип]; клетка сетки 4x4
 // # здание, o O ящики, h барьер, P платформа, B платформа с баррикадой, > < лестницы, ( = ) тоннель под землёй
-function build(rows,wall){
- const out=[[-38,0,1,57,0,6,wall],[38,0,1,57,0,6,wall],[0,-28,77,1,0,6,wall],[0,28,77,1,0,6,wall]];
- rows.forEach((row,j)=>{const z=-26+4*j;
-  for(const [re,y,h,t] of [[/[^()=AQ:mM]+/g,-3,3,'ground'],[/[:mM]+/g,-3,3,'road'],[/#+/g,0,5,wall]])for(const m of row.matchAll(re))out.push([-38+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
-  [...row].forEach((c,i)=>{const x=-36+4*i,add=(...b)=>out.push(b);
+function build(rows,wall,rot,base=0){
+ const D=base?2.8:3; // глубина тоннеля: на верхних слоях ровно до этажа ниже
+ const hx=2*rows[0].length,hz=2*rows.length,out=[];out.gates=[];
+ // стены по краям; нижняя часть не даёт уйти за карту из тоннеля
+ if(!base)for(const [y,h] of [[0,6],[-3,3]])out.push([-hx,0,1,2*hz+1,y,h,wall],[hx,0,1,2*hz+1,y,h,wall],[0,-hz,2*hx+1,1,y,h,wall],[0,hz,2*hx+1,1,y,h,wall]);
+ rows.forEach((row,j)=>{const z=-hz+2+4*j;
+  for(const [re,y,h,t] of [[/[^()=AQ:mM]+/g,-3,3,'ground'],[/[:mM]+/g,-3,3,'road'],[/#+/g,0,5,wall]])if(!base||y>=0)for(const m of row.matchAll(re))out.push([-hx+4*m.index+2*m[0].length,z,4*m[0].length,4,y,h,t]);
+  [...row].forEach((c,i)=>{const x=-hx+2+4*i,q=+(rot?.[j]?.[i]||0);
+   // любой блок поворачивается вокруг центра клетки: q четвертей по часовой стрелке
+   const turn=(px,pz)=>{for(let n=0;n<q;n++)[px,pz]=[x-(pz-z),z+(px-x)];return[px,pz]};
+   const add=(bx,bz,w,d,...rest)=>out.push([...turn(bx,bz),...(q%2?[d,w]:[w,d]),...rest]);
+   if(c==='|')add(x,z,.8,4,0,3,'concrete');
+   if(c==='-')add(x,z,4,.8,0,3,'concrete');
+   if(c==='/'||c==='\\'){
+    const s=c==='/'?-1:1;out.gates.push([...turn(x-2,z-2*s),...turn(x+2,z+2*s),base]);
+    for(let k=0;k<=14;k++)add(x-2+k*2/7,z-2*s+k*2*s/7,.6,.6,0,2.5,'gate');
+   }
    if(c==='o')add(x,z,2,2,0,1.3,'crate');
    if(c==='O')add(x,z,3,3,0,2.4,'crate');
    if(c==='h')add(x,z,4,1,0,1.1,'concrete');
    if(c==='P'||c==='B')add(x,z,4,4,0,1.5,'concrete');
    if(c==='B')add(x,z-1.75,4,.5,1.5,1.1,'crate');
    if(c==='>'||c==='<')for(let k=0;k<3;k++)add(x+(c==='>'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,.5*(k+1),'concrete');
-   if(c==='('||c===')')for(let k=0;k<5;k++)add(x+(c===')'?1:-1)*((k+.5)*.8-2),z,.8,4,-3,.5*(k+1),'concrete');
+   if(c==='('||c===')')for(let k=0;k<5;k++)add(x+(c===')'?1:-1)*((k+.5)*.8-2),z,.8,4,-D,D/6*(k+1),'concrete');
    if(c==='=')add(x,z,4,4,-.4,.4,'metal');
-   if(c==='Q'){add(x,z,4,4,-.4,.4,'metal');add(x+1.1,z+1.1,1.4,1.4,-3,1.2,'crate')}
-   if(c==='A')for(let k=0;k<5;k++)add(x,z+2-(k+.5)*.8,4,.8,-3,.5*(k+1),'concrete');
+   if(c==='Q'){add(x,z,4,4,-.4,.4,'metal');add(x+1.1,z+1.1,1.4,1.4,-D,1.2,'crate')}
+   if(c==='A')for(let k=0;k<5;k++)add(x,z+2-(k+.5)*.8,4,.8,-D,D/6*(k+1),'concrete');
    if(c==='}'||c==='{')for(let k=0;k<3;k++)add(x+(c==='}'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,1.5+1.3*(k+1)/3,'concrete');
    if(c==='H'||c==='K')add(x,z,4,4,0,2.8,'concrete');
    if(c==='K')add(x,z-1.75,4,.5,2.8,1.1,'crate');
@@ -28,6 +40,7 @@ function build(rows,wall){
    if(c==='R'){add(x,z,4,4,2.5,.3,'deck');add(x,z,4,4,5,.4,wall);for(const s of [-1,1]){add(x,z+s*1.75,4,.5,2.8,1.1,wall);for(const t of [-1,1])add(x+t*1.75,z+s*1.75,.5,.5,0,2.5,wall)}}
   });
  });
+ if(base)for(const b of out)b[4]+=base;
  return out;
 }
 const quarter=['..o......#......o..','...>BB<..#..###....','.............o..o..','..##..h..O..#......','####..###.###..####','......#.....o......','....o...>P<...#....','....#...>P<...o....','......o.....#......','####..###.###..####','......#..A..h..##..','..o..o...=..Q......','..(============)...','..o..Q...#..Q...o..'];
@@ -60,6 +73,7 @@ function fortify(m){
  for(const l of m.gates)for(const [x,z] of pts(l))m.boxes.push([x,z,.6,.6,0,2.5,'gate']);
 }
 [...MAPS,...BOMBS].forEach(fortify);
+const custom=require('./maps')({build,MAPS,BOMBS});
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 // бомба и набор выпадают вперёд по взгляду, но не внутрь стен
 function spot(r,p){
@@ -163,7 +177,7 @@ function startRound(r){
  if(r.mode==='bomb'&&r.round===12){r.players.forEach(p=>p.team^=1);r.score.reverse()}
  balance(r);
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
- const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z])=>[x,0,z]).sort(()=>Math.random()-.5));
+ const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z,y=0])=>[x,y,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
   loadout(r,p);
   Object.assign(p,{bomb:false,kit:false,duck:false,since:0,use:false,hp:100,pos:free[p.team].pop(),yaw:p.team?Math.PI/2:-Math.PI/2,rel:0,bloom:0,moved:Date.now(),budget:1});
@@ -331,7 +345,21 @@ setInterval(()=>{
   }
  }
 },50);
+// приём карт из редактора: вход по почте и паролю; карты админов (ADMINS=почта,почта) сразу идут в игру
+const admins=String(process.env.ADMINS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+function upload(req,res){
+ const end=(code,text)=>{res.writeHead(code,{'Content-Type':'text/plain; charset=utf-8','Access-Control-Allow-Origin':'*'});res.end(text)};
+ let body='';req.on('data',c=>{body+=c;if(body.length>1e5)req.destroy()});
+ req.on('end',async()=>{
+  const failed=take('f'+ipOf(req),10,60000);if(!failed)return end(429,'Слишком много попыток, подождите минуту');
+  try{
+   const d=JSON.parse(body),u=await db.login({email:d.email,pass:d.password});failed();
+   end(200,custom.save(d.map,u.id,admins.includes(String(d.email).trim().toLowerCase())));
+  }catch(e){if(!e.expected)console.error(e.message);end(400,e.expected?e.message:'Не удалось сохранить карту')}
+ });
+}
 const server=http.createServer((q,res)=>{
+ if(q.method==='POST'&&q.url==='/maps')return upload(q,res);
  if(q.url==='/online')return res.end(String(online.size));
  if(q.url.startsWith('/sounds/')){
   // отдаются только файлы, которые реально лежат в public/sounds
