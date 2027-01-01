@@ -79,7 +79,7 @@ function trim(x,z,w,d,y,h,type,theme){
  if(type==='road'){if(w>16)for(let i=x-w/2+1;i<x+w/2;i+=3)box(deco,1.4,.02,.18,i,y+h+.012,z,'#eeeeee');else box(deco,.18,.02,1.8,x,y+h+.012,z,'#eeeeee');return}
  if(type==='crate'){posts(.14,'#6b4a28');box(deco,w+.06,.1,d+.06,x,top-.04,z,'#7a5530');box(deco,w+.04,.1,d+.04,x,y+.06,z,'#7a5530')}
  else if(type==='container'||type==='rack'){const c=type==='rack'?'#2d4a6b':'#5e2620';posts(.22,c);box(deco,w+.16,.14,d+.16,x,top-.05,z,c)}
- else if(type!=='ground'&&y===0&&h>=4){box(deco,w+.3,.25,d+.3,x,top+.05,z,theme==='snow'?'#f4f8fc':'#5b5560');box(deco,w+.14,.5,d+.14,x,.25,z,'#6d6a68')}
+ else if(type!=='ground'&&y===0&&h>=4){box(deco,w+.3,.25,d+.3,x,top-.12,z,theme==='snow'?'#f4f8fc':'#5b5560');box(deco,w+.14,.5,d+.14,x,.25,z,'#6d6a68')}
  else if(type==='concrete'&&y===0)box(deco,w+.08,.08,d+.08,x,top-.03,z,'#d7dbde')
 }
 scenery('city');
@@ -240,7 +240,7 @@ function drawPlan([hx,hz]=[38,28]){
 }
 function radar(now){
  // мини-карта показывает этажи не выше того, где стоит игрок
- const level=Math.floor((pos.y+1)/2.8);if(level!==planLevel){planLevel=level;drawPlan(planSize)}
+ const level=Math.floor((pos.y+1)/5);if(level!==planLevel){planLevel=level;drawPlan(planSize)}
  // противник засвечивается, только если он в кадре и не закрыт стеной или дымом
  if(now-scanned>100){scanned=now;
   if(st.hp>0&&+$('flash').style.opacity<.5)others.forEach((o,k)=>{

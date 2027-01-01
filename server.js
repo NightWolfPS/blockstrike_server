@@ -3,7 +3,7 @@ const PORT=+process.env.PORT||8080,MIN=+process.env.MIN||2,MAX=10;
 // [x,z,ширина,глубина,низ,высота,тип]; клетка сетки 4x4
 // # здание, o O ящики, h барьер, P платформа, B платформа с баррикадой, > < лестницы, ( = ) тоннель под землёй
 function build(rows,wall,rot,base=0){
- const D=base?2.8:3; // глубина тоннеля: на верхних слоях ровно до этажа ниже
+ const D=base?5:3,steps=D*2-1; // ступени по 0,5 м // глубина тоннеля: на верхних слоях ровно до этажа ниже
  const hx=2*rows[0].length,hz=2*rows.length,out=[];out.gates=[];
  // стены по краям; нижняя часть не даёт уйти за карту из тоннеля
  if(!base)for(const [y,h] of [[0,6],[-3,3]])out.push([-hx,0,1,2*hz+1,y,h,wall],[hx,0,1,2*hz+1,y,h,wall],[0,-hz,2*hx+1,1,y,h,wall],[0,hz,2*hx+1,1,y,h,wall]);
@@ -19,16 +19,18 @@ function build(rows,wall,rot,base=0){
     const s=c==='/'?-1:1;out.gates.push([...turn(x-2,z-2*s),...turn(x+2,z+2*s),base]);
     for(let k=0;k<=14;k++)add(x-2+k*2/7,z-2*s+k*2*s/7,.6,.6,0,2.5,'gate');
    }
+   // лестница сразу на этаж (5 м)
+   if(c==='S')for(let k=0;k<9;k++)add(x+(k+.5)*4/9-2,z,4/9,4,0,.5*(k+1),'concrete');
    if(c==='o')add(x,z,2,2,0,1.3,'crate');
    if(c==='O')add(x,z,3,3,0,2.4,'crate');
    if(c==='h')add(x,z,4,1,0,1.1,'concrete');
    if(c==='P'||c==='B')add(x,z,4,4,0,1.5,'concrete');
    if(c==='B')add(x,z-1.75,4,.5,1.5,1.1,'crate');
    if(c==='>'||c==='<')for(let k=0;k<3;k++)add(x+(c==='>'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,.5*(k+1),'concrete');
-   if(c==='('||c===')')for(let k=0;k<5;k++)add(x+(c===')'?1:-1)*((k+.5)*.8-2),z,.8,4,-D,D/6*(k+1),'concrete');
+   if(c==='('||c===')')for(let k=0;k<steps;k++)add(x+(c===')'?1:-1)*((k+.5)*4/steps-2),z,4/steps,4,-D,.5*(k+1),'concrete');
    if(c==='=')add(x,z,4,4,-.4,.4,'metal');
    if(c==='Q'){add(x,z,4,4,-.4,.4,'metal');add(x+1.1,z+1.1,1.4,1.4,-D,1.2,'crate')}
-   if(c==='A')for(let k=0;k<5;k++)add(x,z+2-(k+.5)*.8,4,.8,-D,D/6*(k+1),'concrete');
+   if(c==='A')for(let k=0;k<steps;k++)add(x,z+2-(k+.5)*4/steps,4,4/steps,-D,.5*(k+1),'concrete');
    if(c==='}'||c==='{')for(let k=0;k<3;k++)add(x+(c==='}'?1:-1)*((k+.5)*4/3-2),z,4/3,4,0,1.5+1.3*(k+1)/3,'concrete');
    if(c==='H'||c==='K')add(x,z,4,4,0,2.8,'concrete');
    if(c==='K')add(x,z-1.75,4,.5,2.8,1.1,'crate');
@@ -37,7 +39,7 @@ function build(rows,wall,rot,base=0){
    // проход сквозь здание
    if(c==='Z'){for(const s of [-1,1])add(x+s*1.75,z,.5,4,0,2.6,wall);add(x,z,4,4,2.6,2.4,wall)}
    // второй этаж с окнами, под ним можно пройти
-   if(c==='R'){add(x,z,4,4,2.5,.3,'deck');add(x,z,4,4,5,.4,wall);for(const s of [-1,1]){add(x,z+s*1.75,4,.5,2.8,1.1,wall);for(const t of [-1,1])add(x+t*1.75,z+s*1.75,.5,.5,0,2.5,wall)}}
+   if(c==='R'){add(x,z,4,4,2.5,.3,'deck');add(x,z,4,4,4.7,.3,wall);for(const s of [-1,1]){add(x,z+s*1.75,4,.5,2.8,1.1,wall);for(const t of [-1,1])add(x+t*1.75,z+s*1.75,.5,.5,0,2.5,wall)}}
   });
  });
  if(base)for(const b of out)b[4]+=base;
