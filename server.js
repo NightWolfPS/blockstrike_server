@@ -161,23 +161,26 @@ const stats=r=>r.players.map(p=>({name:p.name,ping:p.ping,team:p.team,k:p.k,d:p.
 
 // group: один игрок или вся пати, она всегда попадает в одну команду
 function join(group,mode){
- const n=group.length,side=r=>[0,1].filter(t=>{const size=team(r,t).length+n;return size<=MAX/2&&(n===1||r.phase==='wait'||size-team(r,1-t).length<=1)}).sort((a,b)=>team(r,a).length-team(r,b).length)[0];
- let r=[...rooms].find(r=>r.mode===mode&&r.players.length+n<=MAX&&side(r)!==undefined);
- if(!r){r={players:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,map:mode==='bomb'?BOMBS[bombNo++%BOMBS.length]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
+ // боты не занимают мест: считаются только люди
+ const n=group.length,humans=(r,t)=>r.players.filter(p=>!p.bot&&(t===undefined||p.team===t)).length;
+ const side=r=>[0,1].filter(t=>humans(r,t)+n<=MAX/2).sort((a,b)=>humans(r,a)-humans(r,b))[0];
+ let r=[...rooms].find(r=>r.mode===mode&&humans(r)+n<=MAX&&side(r)!==undefined);
+ if(!r){r={players:[],bench:[],round:0,score:[0,0],phase:'wait',until:0,mode,items:{},nades:[],drops:[],planted:null,smokes:[],intel:[null,null],map:mode==='bomb'?BOMBS[bombNo++%BOMBS.length]:MAPS[mapNo++%MAPS.length]};rooms.add(r)}
  const t=side(r);
  for(const p of group){
   Object.assign(p,{joined:Date.now(),team:t,room:r,k:0,d:0,dmg:0,hp:0,pos:[0,0,0],yaw:0,w:'2',inv:{1:null,2:null},money:800,armor:0,rk:0,next:0,rel:0,bloom:0,shot:0,walk:0,sure:0,nades:{}});
   r.players.push(p);send(p,{t:'joined',id:p.id,team:p.team,map:r.map,guns:G,mode});
  }
 }
-// выравниваем команды, не разрывая пати
+// выравниваем людей по командам, не разрывая пати; недостающие места займут боты
 function balance(r){
- for(const t of [0,1])while(team(r,t).length>team(r,1-t).length+1){const p=team(r,t).filter(p=>!p.party).pop();if(!p)break;p.team=1-t}
+ const people=t=>team(r,t).filter(p=>!p.bot);
+ for(const t of [0,1])while(people(t).length>people(1-t).length+1){const p=people(t).filter(p=>!p.party).pop();if(!p)break;p.team=1-t}
 }
 function startRound(r){
  // смена сторон после 12-го раунда: счёт переезжает вместе с игроками
  if(r.mode==='bomb'&&r.round===12){r.players.forEach(p=>p.team^=1);r.score.reverse()}
- balance(r);
+ balance(r);bots.staff(r);
  r.round++;r.phase='freeze';r.items={};r.planted=null;r.nades=[];r.drops=[];r.until=Date.now()+(r.mode==='bomb'?10000:6000);
  const free=[0,1].map(t=>(r.map.spawns?.[t]||SPAWNS.map(([x,z])=>[t?-x:x,z])).map(([x,z,y=0])=>[x,y,z]).sort(()=>Math.random()-.5));
  for(const p of r.players){
@@ -186,14 +189,28 @@ function startRound(r){
   send(p,{t:'spawn',pos:p.pos,yaw:p.yaw,team:p.team});
  }
  if(r.mode==='bomb')for(const [k,t] of [['bomb',0],['kit',1]]){const l=team(r,t);if(l.length)l[Math.random()*l.length|0][k]=true}
+ bots.spawned(r);
 }
 const online=new Map(),tries=new Map();
 const social=require('./social')({db,online,send,join});
 function save(p,result){
+ if(!p.uid)return;
  db.addTime(p.uid,(Date.now()-p.joined)/1000);
  if(p.room.round>0)db.addMatch(p.uid,p.room.mode,result,p.k,p.d,p.dmg);
 }
-function leave(p){const r=p.room;if(!r)return;save(p,'left');drop(r,p);r.players=r.players.filter(q=>q!==p);p.room=null}
+function leave(p){
+ const r=p.room;if(!r)return;
+ save(p,'left');p.room=null;r.players=r.players.filter(q=>q!==p);
+ // без людей матч отменяется
+ if(!r.players.some(q=>!q.bot)){rooms.delete(r);r.players=[];return}
+ // за вышедшего доигрывает бот: с его места и снаряжением, но со своими деньгами и статистикой
+ if(r.round>0&&team(r,p.team).length<MAX/2){
+  const b=bots.take(r,p.team);
+  if(p.hp>0)Object.assign(b,{hp:p.hp,pos:[...p.pos],yaw:p.yaw,inv:p.inv,nades:p.nades,armor:p.armor,bomb:p.bomb,kit:p.kit,w:'2',rel:0,next:0,since:0,use:false,duck:false,bloom:0,shot:0,walk:0,sure:0});
+  else b.hp=0;
+  r.players.push(b);
+ }else drop(r,p);
+}
 function report(p,e){if(!e.expected)console.error(e);send(p,{t:'err',text:e.expected?e.message:'Ошибка сервера'})}
 function enter(p,u,token){
  const old=online.get(u.id);if(old){leave(old);old.ws.close()}
@@ -284,19 +301,20 @@ function fire(p,d){
  }
  const id=g?it.id:'knife';
  all(r,{t:'shot',id:p.id,w:id,from:o,to:ends[0],more:ends.slice(1)});
+ bots.heard(r,p,id==='usp'?12:id==='knife'?5:45);
  for(const [q,sum] of hurt)damage(r,p,q,sum.n,id,sum.head);
 }
 function damage(r,p,q,n,w,head){
  if(q.armor&&(!head||q.armor===2))n*=.65;
  const dmg=Math.min(q.hp,Math.round(n));if(dmg<=0)return;
- q.hp-=dmg;send(q,{t:'hurt'});if(p!==q){p.dmg+=dmg;send(p,{t:'hit',head})}
+ q.hp-=dmg;send(q,{t:'hurt'});bots.hurt(q,p);if(p!==q){p.dmg+=dmg;send(p,{t:'hit',head})}
  if(q.hp)return;
  const have=Object.keys(q.nades).filter(k=>q.nades[k]);
  if(have.length)toss(r,q,{k:have[Math.random()*have.length|0]});
  dropGun(r,q,q.inv[1]?1:2);
  q.inv={1:null,2:null};q.nades={frag:0,smoke:0,flash:0};q.armor=0;
  if(p!==q){p.money+=w==='knife'?1500:300;p.rk++}
- drop(r,q);if(p!==q)p.k++;q.d++;all(r,{t:'kill',a:p.name,b:q.name,w,head});
+ drop(r,q);if(p!==q)p.k++;q.d++;bots.death(r,q);all(r,{t:'kill',a:p.name,b:q.name,w,head});
 }
 function nadeTick(r,now){
  const inside=a=>a[1]<-2.9||r.map.boxes.some(([x,z,w,d,y,h])=>Math.abs(a[0]-x)<w/2+.1&&Math.abs(a[2]-z)<d/2+.1&&a[1]>y-.1&&a[1]<y+h+.1);
@@ -305,7 +323,7 @@ function nadeTick(r,now){
    for(let i=0;i<3;i++){const old=g.p[i];g.p[i]+=g.v[i]*.01;
     if(inside(g.p)){if(i===1&&g.v[1]<0&&g.k==='smoke'&&now>=g.t)g.land=true;g.p[i]=old;g.v[i]*=-.45;if(i===1){g.v[0]*=.8;g.v[2]*=.8}}}}
   if(now<g.t||(g.k==='smoke'&&!g.land))return true;
-  all(r,{t:'boom',k:g.k,pos:g.p});
+  all(r,{t:'boom',k:g.k,pos:g.p});bots.boom(r,g.k,g.p);
   if(g.k==='frag')for(const q of r.players){
    if(q.hp<=0||(q!==g.by&&q.team===g.by.team))continue;
    const v=[q.pos[0]-g.p[0],q.pos[1]+.8-g.p[1],q.pos[2]-g.p[2]],len=Math.hypot(...v)||1;
@@ -319,16 +337,14 @@ function nadeTick(r,now){
   return!q;
  });
 }
+const bots=require('./bots')({G,ray,fire,buy,pickup,team,newId:()=>nextId++});
 setInterval(()=>{
  const now=Date.now();
  for(const r of rooms){
-  if(!r.players.length){rooms.delete(r);continue}
+  if(!r.players.some(p=>!p.bot)){rooms.delete(r);continue}
   if(r.phase==='wait'){
-   balance(r);
-   // с пати матч начинается только при равных командах
-   if(r.players.length<MIN||(r.players.some(p=>p.party)&&Math.abs(team(r,0).length-team(r,1).length)>1))r.until=0;
-   else if(!r.until)r.until=now+8000;
-   else if(now>r.until)startRound(r);
+   // 10 секунд ждём других игроков, потом свободные места занимают боты
+   if(!r.until)r.until=now+10000;else if(now>r.until)startRound(r);
   }else if(r.phase==='freeze'&&now>r.until){r.phase='live';r.liveAt=now;r.until=now+120000}
   else if(r.phase==='live'&&r.mode==='bomb')bombTick(r,now);
   else if(r.phase==='live'){
@@ -339,11 +355,13 @@ setInterval(()=>{
     endRound(r,s[0]===s[1]?-1:s[0]>s[1]?0:1);
    }
   }else if(r.phase==='end'&&now>r.until)startRound(r);
+  if(r.phase!=='wait')bots.tick(r,now);
   if(r.phase==='live')nadeTick(r,now);
   for(const p of r.players){
    if(p.rel&&now>=p.rel){const it=p.inv[p.relW];if(it){const n=Math.min(G[it.id].mag-it.mag,it.res);it.mag+=n;it.res-=n}p.rel=0}
+   if(p.bot)continue;
    send(p,{t:'state',nades:p.nades,fly:r.nades.map(({uid,k,p})=>({uid,k,p})),drops:r.drops.map(({uid,k,id,pos,from,born})=>({uid,k,id,pos,from,fresh:now-born<600})),inv:p.inv,money:p.money,armor:p.armor,canBuy:canBuy(p,r,now),total:total(r),b:{mine:p.bomb,kit:p.kit,prog:p.since?p.prog:0,items:r.items,planted:r.planted},phase:r.phase,time:r.until?Math.max(0,Math.ceil((r.until-now)/1000)):0,round:r.round,score:r.score,hp:p.hp,spread:ready(p,now)?0:spread(p,now),reloading:!!p.rel,
-    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,rel:!!q.rel,duck:q.duck,k:q.k,ping:q.ping,dmg:q.dmg,d:q.d}))});
+    players:r.players.map(q=>({id:q.id,name:q.name,team:q.team,pos:q.pos,yaw:q.yaw,pitch:q.pitch,hp:q.hp,w:q.w==='knife'||q.w==='nade'?q.w:q.inv[q.w]?.id,quiet:q.quiet,rel:!!q.rel,duck:q.duck,k:q.k,ping:q.ping,dmg:q.dmg,d:q.d}))});
   }
  }
 },50);
@@ -409,7 +427,7 @@ new WebSocketServer({server,maxPayload:2048}).on('connection',(ws,req)=>{
   const r=p.room;if(!r)return;
   if(m.t==='pos'&&p.hp>0&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){
    const now=Date.now(),lim=Math.min(8,p.budget+(now-p.moved)/1000*10);
-   p.yaw=+m.yaw||0;p.use=!!m.use;p.quiet=!!m.q;p.duck=!!m.c;if(['frag','smoke','flash'].includes(m.g))p.gk=m.g;p.scoped=!!m.z;if(['knife','nade','1','2'].includes(m.w)&&m.w!==p.w){p.w=m.w;p.rel=0}
+   p.yaw=+m.yaw||0;p.pitch=Math.max(-1.5,Math.min(1.5,+m.pitch||0));p.use=!!m.use;p.quiet=!!m.q;p.duck=!!m.c;if(['frag','smoke','flash'].includes(m.g))p.gk=m.g;p.scoped=!!m.z;if(['knife','nade','1','2'].includes(m.w)&&m.w!==p.w){p.w=m.w;p.rel=0}
    if(r.phase==='freeze')return;
    if(Math.hypot(m.p[0]-p.pos[0],m.p[2]-p.pos[2])>lim)return send(p,{t:'fix',pos:p.pos});
    if(Math.hypot(...m.p.map((v,i)=>v-p.pos[i]))>.05)p.walk=now;

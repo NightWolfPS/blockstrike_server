@@ -466,7 +466,7 @@ function on(m){
   if(!$('shop').hidden){const k=JSON.stringify([m.money,m.armor,m.nades]);if(!m.canBuy)$('shop').hidden=true;else if(k!==shopKey){shopKey=k;shop()}}
   for(const p of m.players){if(p.id===id)continue;let o=others.get(p.id);
    if(!o){o=soldier(p);o.position.set(...p.pos);others.set(p.id,o)}
-   o.goal=new T.Vector3(...p.pos);o.quiet=p.quiet;o.reload=p.rel;o.team=p.team;o.duck=p.duck;o.legs.scale.y=p.duck?.35:1;o.up.position.y=p.duck?-.45:0;o.tag.position.y=p.duck?1.85:2.3;o.rotation.y=p.yaw;o.visible=p.hp>0;
+   remember3d(o,p);o.quiet=p.quiet;o.reload=p.rel;o.team=p.team;o.duck=p.duck;o.legs.scale.y=p.duck?.35:1;o.up.position.y=p.duck?-.45:0;o.tag.position.y=p.duck?1.85:2.3;o.visible=p.hp>0;
    if(o.w!==p.w){o.w=p.w;o.hand.clear();o.hand.add(gun(p.w))}}
   others.forEach((o,k)=>{if(!m.players.some(p=>p.id===k)){scene.remove(o);others.delete(k)}});
   for(const [o,q] of [[bombMesh,m.b.planted||m.b.items.bomb],[kitMesh,m.b.items.kit]]){o.visible=!!q;if(q)o.position.set(...q)}
@@ -583,7 +583,7 @@ function animate(o,now,dt){
  o.up.position.y=(o.duck?-.45:0)+Math.abs(Math.sin(o.phase))*.05*o.amp;
  const k=Math.max(0,1-(now-(o.shotAt||0))/160),knife=o.w==='knife';
  o.hand.position.z=-.36+(knife?-k*.25:k*.09);
- o.hand.rotation.set(o.reload?-.6:knife?-k*1.2:k*.18,0,o.reload?.6+Math.sin(now/110)*.25:0);
+ o.hand.rotation.set((o.pitch||0)+(o.reload?-.6:knife?-k*1.2:k*.18),0,o.reload?.6+Math.sin(now/110)*.25:0);
 }
 // сколько игроков сейчас в игре; спрашиваем, только пока открыт вход или меню
 function pollOnline(){
@@ -591,6 +591,21 @@ function pollOnline(){
  fetch('online').then(r=>r.text()).then(n=>document.querySelectorAll('.online').forEach(e=>e.textContent='Игроков онлайн: '+n)).catch(()=>{});
 }
 setInterval(pollOnline,4000);pollOnline();
+let spec=null,specEye=1.6;
+// положения других игроков с временем получения
+function remember3d(o,p){
+ const v=new T.Vector3(...p.pos);o.buf??=[];
+ if(o.buf.length&&o.buf[o.buf.length-1].p.distanceTo(v)>4)o.buf=[];
+ o.buf.push({t:performance.now(),p:v,yaw:p.yaw,pitch:p.pitch||0});if(o.buf.length>10)o.buf.shift();
+}
+// рисуем с задержкой 100 мс: между двумя полученными положениями движение идёт равномерно
+function smooth(o,now){
+ const B=o.buf;if(!B?.length)return;
+ const at=now-100;let i=B.length-1;while(i>0&&B[i-1].t>at)i--;
+ const a=B[i-1]||B[i],b=B[i],k=b.t>a.t?Math.max(0,Math.min(1,(at-a.t)/(b.t-a.t))):1;
+ o.position.lerpVectors(a.p,b.p,k);
+ o.rotation.y=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*k;o.pitch=a.pitch+(b.pitch-a.pitch)*k;
+}
 // восстанавливаем вход после обновления страницы
 let token;try{token=localStorage.getItem('bs-session')}catch{}
 if(token&&location.host){$('auth').hidden=true;say('Вход…');connect({t:'resume',token})}
@@ -605,11 +620,15 @@ R.setAnimationLoop(now=>{
   $('scope').hidden=!(zoom&&alive);
   // после смерти смотрим глазами живого союзника
   const mate=!alive&&!waiting&&st.players.find(p=>p.team===myTeam&&p.hp>0&&p.id!==id);
-  if(mate){cam.position.set(mate.pos[0],mate.pos[1]+2.6,mate.pos[2]);cam.rotation.set(-.25,mate.yaw,0)}
+  spec=mate&&others.get(mate.id)||null;
+  if(spec){
+   // глазами союзника: та же высота, что и у своей камеры
+   specEye+=((spec.duck?1.05:1.6)-specEye)*Math.min(1,dt*12);
+   cam.position.set(spec.position.x,spec.position.y+specEye,spec.position.z);cam.rotation.set(spec.pitch||0,spec.rotation.y,0)}
   else{cam.position.set(pos.x,pos.y+(waiting?0:duck?1.05:1.6),pos.z);cam.rotation.set(pitch,yaw,0)}
   animateView(now,dt,alive);
-  others.forEach(o=>{o.position.lerp(o.goal,.3);animate(o,now,dt);if(o.visible&&!o.quiet)steps(o,o.position)});
-  if(alive&&now-sent>50){sent=now;send({t:'pos',p:pos.toArray(),yaw,w:weapon,use:!!keys.KeyE,z:zoom,q:quiet()||duck,c:duck,g:gk})}
+  others.forEach(o=>{smooth(o,now);o.legs.visible=o.up.visible=o.tag.visible=o!==spec;animate(o,now,dt);if(o.visible&&!o.quiet)steps(o,o.position)});
+  if(alive&&now-sent>50){sent=now;send({t:'pos',p:pos.toArray(),yaw,pitch,w:weapon,use:!!keys.KeyE,z:zoom,q:quiet()||duck,c:duck,g:gk})}
   const n=t=>st.players.filter(p=>p.team===t&&p.hp>0).length,time=`${st.time/60|0}:${String(st.time%60).padStart(2,'0')}`;
   $('top').innerHTML=`<span class="t0">Красные ${st.score[0]} (живы ${n(0)})</span> &nbsp;${st.b.planted?'💣 ':''}${time}&nbsp; <span class="t1">${st.score[1]} Синие (живы ${n(1)})</span><br><small>Раунд ${st.round}/${st.total}. Вы за команду: ${teams[myTeam]}</small>`;
   $('cr').style.fontSize=24+st.spread*500+'px';
