@@ -25,13 +25,22 @@ import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.modul
 const $=id=>document.getElementById(id);
 const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#9fd3f0');scene.fog=new T.Fog('#9fd3f0',55,130);
-const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,200);cam.rotation.order='YXZ';scene.add(cam);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.1,200);cam.rotation.order='YXZ';scene.add(cam);
 onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
 scene.add(new T.HemisphereLight('#fff','#667',2));const sun=new T.DirectionalLight('#ffe6bd',1.5);sun.position.set(30,50,18);sun.intensity=2.4;scene.add(sun);
 R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;R.toneMapping=T.ACESFilmicToneMapping;R.toneMappingExposure=1.15;
 sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-55,right:55,top:45,bottom:-45,far:140});sun.shadow.bias=-.0005;sun.shadow.normalBias=.04;
+// сколько метров занимает один повтор текстуры (0: один раз на грань); порядок задаёт, какая поверхность сверху при совпадении
+const TILE={road:3,floor:3,sand:3,snow:3,concrete:2,deck:2,brick:2,plaster:2.5,wall:2,metal:2,rack:2,container:2,crate:0},skins={};
+// координаты текстуры берутся из положения в мире: без растяжения и без швов между соседними блоками
+function worldUV(geo,x,y,z,t){
+ const p=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
+ for(let i=0;i<p.count;i++){const px=p.getX(i)+x,py=p.getY(i)+y,pz=p.getZ(i)+z;
+  if(Math.abs(n.getX(i))>.5)uv.setXY(i,pz/t,py/t);else if(Math.abs(n.getY(i))>.5)uv.setXY(i,px/t,pz/t);else uv.setXY(i,px/t,py/t)}
+}
 const canv={};
-function tex(type,rx,ry){
+function tex(type){
+ if(skins[type])return skins[type];
  let c=canv[type];
  if(!c){c=canv[type]=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.scale(2,2);
  g.fillStyle={brick:'#b5654a',plaster:'#e3c58f',concrete:'#aeb4b8',crate:'#b98a4e',metal:'#4f8f86',road:'#5b616b',floor:'#8d8a84',wall:'#77828e',rack:'#d9822b',container:'#a8433a',deck:'#9c7b55',sand:'#cdaa72',snow:'#e6edf5'}[type];g.fillRect(0,0,64,64);
@@ -46,11 +55,19 @@ function tex(type,rx,ry){
  if(['metal','wall','container'].includes(type))for(let x=4;x<64;x+=10)g.strokeRect(x,0,3,64);
  if(type==='plaster'){g.fillStyle='#385a75';g.fillRect(18,14,28,34);g.strokeRect(18,14,28,34)}
  }
- const t=new T.CanvasTexture(c);t.anisotropy=4;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.colorSpace=T.SRGBColorSpace;return t;
+ const t=new T.CanvasTexture(c);t.anisotropy=8;t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;
+ return skins[type]={material:new T.MeshLambertMaterial({map:t}),tile:TILE[type]??2,rank:Object.keys(TILE).indexOf(type)};
 }
 const unit=new T.BoxGeometry(1,1,1),cylGeo=new T.CylinderGeometry(1,1,1,10),sph=new T.SphereGeometry(1,14,10),dome=new T.SphereGeometry(1,14,8,0,Math.PI*2,0,Math.PI/2),cone=new T.ConeGeometry(1,1,8),capsule=new T.CapsuleGeometry(.24,.24,4,10),lam={};
-function part(parent,geo,color,x,y,z,map){const m=new T.Mesh(geo,map?new T.MeshLambertMaterial({map}):lam[color]??=new T.MeshLambertMaterial({color}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
-function box(parent,w,h,d,x,y,z,color,map){const m=part(parent,unit,color,x,y,z,map);m.scale.set(w,h,d);return m}
+function part(parent,geo,color,x,y,z,map){const m=new T.Mesh(geo,map?map.material:lam[color]??=new T.MeshLambertMaterial({color}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+function box(parent,w,h,d,x,y,z,color,map){
+ if(!map){const m=part(parent,unit,color,x,y,z);m.scale.set(w,h,d);return m}
+ // у разных поверхностей чуть разный размер, чтобы совпадающие грани не мерцали
+ const e=Math.max(0,map.rank)*.003,geo=new T.BoxGeometry(w+e,h+e,d+e);
+ if(map.tile)worldUV(geo,x,y,z,map.tile);
+ return part(parent,geo,color,x,y,z,map);
+}
+const free=o=>{if(o.geometry?.type==='BoxGeometry'&&o.geometry!==unit)o.geometry.dispose()};
 // цилиндр радиуса r; along: вдоль ствола (ось z)
 function cyl(parent,r,l,color,x,y,z,along){const m=part(parent,cylGeo,color,x,y,z);m.scale.set(r,l,r);if(along)m.rotation.x=Math.PI/2;return m}
 function orb(parent,r,color,x,y,z,geo=sph){const m=part(parent,geo,color,x,y,z);m.scale.setScalar(r);return m}
@@ -60,7 +77,7 @@ const TH={city:['#4f9be3','#cfe6f5','road'],warehouse:['#20252e','#3a414d','floo
 function sky(a,b){const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,a);gr.addColorStop(.65,b);g.fillStyle=gr;g.fillRect(0,0,2,256);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t}
 function scenery(theme,[hx,hz]=[38,28]){
  Object.assign(sun.shadow.camera,{left:-hx-17,right:hx+17,top:hz+17,bottom:-hz-17});sun.shadow.camera.updateProjectionMatrix();
- const [a,b,base]=TH[theme];deco.clear();scene.background=sky(a,b);scene.fog.color.set(b);
+ const [a,b,base]=TH[theme];deco.traverse(free);deco.clear();scene.background=sky(a,b);scene.fog.color.set(b);
  box(deco,2*hx+1,1,2*hz+1,0,-3.5,0,0,tex(base,hx/1.5,hz/1.5));
  for(const s of [-1,1]){box(deco,2*hx+54,3,21,0,-1.5,s*(hz+11),0,tex(base,(2*hx+54)/3,7));box(deco,26.5,3,2*hz+1,s*(hx+13.75),-1.5,0,0,tex(base,9,hz/1.5))}
  if(theme==='warehouse'){for(let x=2-hx;x<hx;x+=12){box(deco,.5,.5,2*hz+1,x,8.5,0,'#7a4b32');for(const z of [-10,10])box(deco,2,.2,.8,x,8.1,z,'#fff3c4')}return}
@@ -74,15 +91,23 @@ function scenery(theme,[hx,hz]=[38,28]){
 }
 // отделка объектов карты, на столкновения не влияет
 function trim(x,z,w,d,y,h,type,theme){
- const top=y+h,posts=(t,c)=>{for(const i of [-1,1])for(const j of [-1,1])box(deco,t,h+.02,t,x+i*(w/2-.03),y+h/2,z+j*(d/2-.03),c)};
+ const top=y+h,posts=(t,c)=>{for(const i of [-1,1])for(const j of [-1,1])box(deco,t,h+.07,t,x+i*(w/2-.03),y+h/2,z+j*(d/2-.03),c)};
 // разметка на дорогах
- if(type==='road'){if(w>16)for(let i=x-w/2+1;i<x+w/2;i+=3)box(deco,1.4,.02,.18,i,y+h+.012,z,'#eeeeee');else box(deco,.18,.02,1.8,x,y+h+.012,z,'#eeeeee');return}
- if(type==='crate'){posts(.14,'#6b4a28');box(deco,w+.06,.1,d+.06,x,top-.04,z,'#7a5530');box(deco,w+.04,.1,d+.04,x,y+.06,z,'#7a5530')}
- else if(type==='container'||type==='rack'){const c=type==='rack'?'#2d4a6b':'#5e2620';posts(.22,c);box(deco,w+.16,.14,d+.16,x,top-.05,z,c)}
- else if(type!=='ground'&&y===0&&h>=4){box(deco,w+.3,.25,d+.3,x,top-.12,z,theme==='snow'?'#f4f8fc':'#5b5560');box(deco,w+.14,.5,d+.14,x,.25,z,'#6d6a68')}
- else if(type==='concrete'&&y===0)box(deco,w+.08,.08,d+.08,x,top-.03,z,'#d7dbde')
+ if(type==='road'){if(w>16)for(let i=x-w/2+1;i<x+w/2;i+=3)box(deco,1.4,.02,.18,i,y+h+.02,z,'#eeeeee');else box(deco,.18,.02,1.8,x,y+h+.02,z,'#eeeeee');return}
+ if(type==='crate'){posts(.14,'#6b4a28');box(deco,w+.06,.1,d+.06,x,top-.01,z,'#7a5530');box(deco,w+.04,.1,d+.04,x,y+.06,z,'#7a5530')}
+ else if(type==='container'||type==='rack'){const c=type==='rack'?'#2d4a6b':'#5e2620';posts(.22,c);box(deco,w+.16,.14,d+.16,x,top-.03,z,c)}
+ else if(type!=='ground'&&y===0&&h>=4){
+  // под полом верхнего этажа карниз опускается, чтобы не торчать из пола
+  const covered=map.some(([bx,bz,bw,bd,by,bh,t])=>(t==='slab'||t==='road')&&by>0&&Math.abs(by+bh-top)<.1&&Math.abs(bx-x)<(bw+w)/2-.1&&Math.abs(bz-z)<(bd+d)/2-.1);
+  box(deco,w+.3,.25,d+.3,x,top-(covered?.14:.085),z,theme==='snow'?'#f4f8fc':'#5b5560');box(deco,w+.14,.5,d+.14,x,.25,z,'#6d6a68')}
+ else if(type==='concrete'&&y===0)box(deco,w+.08,.08,d+.08,x,top,z,'#d7dbde')
 }
 scenery('city');
+// свои картинки из public/textures заменяют нарисованные: brick.png, road.jpg и т. д.
+fetch('textures/list').then(r=>r.json()).then(list=>list.forEach(f=>{
+ const type=f.split('.')[0];if(!Object.hasOwn(TILE,type))return;
+ new T.TextureLoader().load('textures/'+f,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;t.colorSpace=T.SRGBColorSpace;const m=tex(type).material;m.map=t;m.needsUpdate=true});
+})).catch(()=>{});
 let ac,master,fx,bg,nbuf,amb=[],theme='city';const me={};
 function audio(){
  if(ac)return ac.resume();
@@ -419,12 +444,12 @@ function on(m){
  if(m.t==='rating')return showRating(m);
  if(m.t==='joined')playing=true;else if(!playing)return;
  if(m.t==='joined'){done=false;$('profile').hidden=$('social').hidden=$('rating').hidden=$('invite').hidden=$('board').hidden=true;id=m.id;myTeam=m.team;$('menu').hidden=true;$('hud').hidden=false;$('err').textContent='';guns=m.guns;mode=m.mode;prev1=null;equip('2');
-  meshes.splice(0).forEach(o=>scene.remove(o));map=m.map.boxes;scenery(m.map.theme,m.map.size);drawPlan(m.map.size);ambient(m.map.theme);sites=m.map.sites||[];
+  meshes.splice(0).forEach(o=>{free(o);scene.remove(o)});map=m.map.boxes;scenery(m.map.theme,m.map.size);drawPlan(m.map.size);ambient(m.map.theme);sites=m.map.sites||[];
   for(const [x1,z1,x2,z2,gy=0] of m.map.gates){
    const g=new T.Group(),len=Math.hypot(x2-x1,z2-z1);g.position.set((x1+x2)/2,gy,(z1+z2)/2);g.rotation.y=Math.atan2(z1-z2,x2-x1);deco.add(g);
    box(g,len,2.3,.3,0,1.25,0,'#8a5a36');for(const y of [.5,2.1])box(g,len,.18,.4,0,y,0,'#3a2c24');for(const s of [-1,1])box(g,.5,2.8,.5,s*len/2,1.4,0,'#55505a');
   }sites.forEach((q,i)=>box(deco,6,.03,6,q[0],q[1]+.02,q[2],i?'#4fbf8a':'#d9a23b'));
-  for(const [x,z,w,d,y,h,type] of map)trim(x,z,w,d,y,h,type,m.map.theme),meshes.push(box(scene,w,h,d,x,y+h/2,z,0,type==='ground'||type==='road'||type==='slab'?tex(type==='road'?'road':type==='slab'?'concrete':TH[m.map.theme][2],w/3,d/3):tex(type,Math.max(w,d)/2,h/2)));
+  for(const [x,z,w,d,y,h,type] of map)trim(x,z,w,d,y,h,type,m.map.theme),meshes.push(box(scene,w,h,d,x,y+h/2,z,0,tex(type==='ground'?TH[m.map.theme][2]:type==='slab'?'concrete':type)));
   map.forEach((b,i)=>{if(b[6]==='gate')meshes[i].visible=false});
   pos.set(0,12,18);yaw=0;pitch=-.6}
  if(m.t==='spawn'){pick=true;$('shop').hidden=true;pos.set(...m.pos);yaw=m.yaw;duck=false;clearSmoke();seen.clear();pitch=0;vy=0;myTeam=m.team;$('board').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}

@@ -363,11 +363,12 @@ function upload(req,res){
 const server=http.createServer((q,res)=>{
  if(q.method==='POST'&&q.url==='/maps')return upload(q,res);
  if(q.url==='/online')return res.end(String(online.size));
- if(q.url.startsWith('/sounds/')){
-  // отдаются только файлы, которые реально лежат в public/sounds
-  const dir=__dirname+'/public/sounds/',name=q.url.slice(8);
+ const asset=q.url.match(/^\/(sounds|textures)\/(.*)$/);
+ if(asset){
+  // отдаются только файлы, которые реально лежат в public/sounds и public/textures
+  const [,kind,name]=asset,dir=__dirname+'/public/'+kind+'/',ok=kind==='sounds'?/^\w+\.(ogg|mp3|wav)$/:/^\w+\.(png|jpe?g|webp)$/;
   return fs.readdir(dir,(e,all)=>{
-   const list=(all||[]).filter(f=>/^\w+\.(ogg|mp3|wav)$/.test(f));
+   const list=(all||[]).filter(f=>ok.test(f));
    if(name==='list')return res.end(JSON.stringify(list));
    if(!list.includes(name)){res.writeHead(404);return res.end()}
    fs.readFile(dir+name,(err,data)=>{res.writeHead(err?500:200);res.end(err?'':data)});

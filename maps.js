@@ -20,7 +20,7 @@ module.exports=({build,MAPS,BOMBS})=>{
   // внешние стены растут вместе с числом слоёв
   for(let i=0;i<4;i++)boxes[i][5]=6+(n>1?F*(n-1)+1:0);
   // под клеткой верхнего пола уже есть опора или лестничный проём
-  const open=(k,c,r)=>'#RZS'.includes(layers[k-1].rows[r][c]); // там уже есть крыша на этой высоте или проём лестницы
+  const open=(k,c,r)=>layers[k-1].rows[r][c]==='S'; // пол накрывает крыши зданий, проём нужен только над лестницей
   const floored=(k,c,r)=>layers[k].floor&&!open(k,c,r)&&!'V:mM()A=Q'.includes(layers[k].rows[r][c]);
   const trench=ch=>'()A=Q'.includes(ch),road=ch=>':mM'.includes(ch),DIR=[[1,0],[0,1],[-1,0],[0,-1]];
   for(let k=1;k<n;k++){
@@ -28,7 +28,7 @@ module.exports=({build,MAPS,BOMBS})=>{
    for(let r=0;r<H;r++)for(let c=0;c<W;c++){
     const ch=layers[k].rows[r][c],under=layers[k-1].rows[r][c],x=4*c+2-2*W,z=4*r+2-2*H,y=F*k;
     // дорога сама служит полом, чуть выше опоры под ней, чтобы поверхности не мерцали
-    if(road(ch)&&under!=='S')boxes.push([x,z,4,4,y-.3,.305,'road']);
+    if(road(ch)&&under!=='S')boxes.push([x,z,4,4,y-.3,.33,'road']);
     if(!trench(ch))continue;
     // тоннель: стены по бокам (кроме выхода с лестницы) и дно, если этажом ниже его нет
     let exit={')':0,'(':2,A:3}[ch];if(exit!==undefined)exit=(exit+ +(layers[k].rot?.[r]?.[c]||0))%4;
@@ -39,7 +39,7 @@ module.exports=({build,MAPS,BOMBS})=>{
    for(let r=0;r<H;r++)for(let c=0,start=-1;c<=W;c++){
     const on=c<W&&floored(k,c,r);
     if(on&&start<0)start=c;
-    if(!on&&start>=0){boxes.push([2*(start+c)-2*W,4*r+2-2*H,4*(c-start),4,F*k-.3,.3,'slab']);start=-1}
+    if(!on&&start>=0){boxes.push([2*(start+c)-2*W,4*r+2-2*H,4*(c-start),4,F*k-.3,.32,'slab']);start=-1}
    }
   }
   const world=(list,min,max,what)=>{
