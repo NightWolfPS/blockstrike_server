@@ -360,7 +360,14 @@ function upload(req,res){
   }catch(e){if(!e.expected)console.error(e.message);end(400,e.expected?e.message:'Не удалось сохранить карту')}
  });
 }
+// отключить игрока перед баном или удалением: сначала сохраняется матч, потом рвётся связь
+function kick(id,text){
+ const p=online.get(id);if(!p)return;
+ send(p,{t:'kicked',text});leave(p);social.gone(p);p.uid=null;p.ws.close();
+}
+const admin=require('./admin')({db,admins,take,ipOf,kick});
 const server=http.createServer((q,res)=>{
+ if(q.url==='/admin'||q.url==='/admin/api')return admin(q,res);
  if(q.method==='POST'&&q.url==='/maps')return upload(q,res);
  if(q.url==='/online')return res.end(String(online.size));
  const asset=q.url.match(/^\/(sounds|textures)\/(.*)$/);

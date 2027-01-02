@@ -20,6 +20,9 @@ if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='code')){
  for(const {id} of db.prepare('SELECT id FROM users').all())db.prepare('UPDATE users SET code=? WHERE id=?').run(freshCode(),id);
  db.exec('COMMIT;PRAGMA foreign_keys=ON');
 }
+// блокировки
+if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='banned_until'))
+ db.exec("ALTER TABLE users ADD COLUMN banned_until INTEGER NOT NULL DEFAULT 0;ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''");
 const sha=t=>crypto.createHash('sha256').update(String(t)).digest('hex'),TTL=30*24*3600*1000;
 const fail=text=>{throw Object.assign(new Error(text),{expected:true})};
 const hashOf=(pass,salt)=>new Promise((ok,no)=>crypto.scrypt(pass,salt,64,(e,k)=>e?no(e):ok(k)));
@@ -27,6 +30,8 @@ const mail=s=>String(s??'').trim().toLowerCase();
 function nickOf(s){const n=String(s??'').replace(/[<>&"'`]/g,'').trim();if(n.length<3||n.length>16)fail('Никнейм: от 3 до 16 символов');return n}
 const passOf=s=>typeof s==='string'&&s.length>=8&&s.length<=72?s:fail('Пароль: от 8 до 72 символов');
 module.exports={
+ raw:db,nickOf,
+ async setPassword(id,value){const pass=passOf(value),salt=crypto.randomBytes(16);db.prepare('UPDATE users SET salt=?,hash=? WHERE id=?').run(salt,await hashOf(pass,salt),id)},
  async register(m){
   const email=mail(m.email),nick=nickOf(m.nick),pass=passOf(m.pass);
   if(email.length>100||!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))fail('Проверьте адрес почты');
@@ -40,6 +45,7 @@ module.exports={
   const u=db.prepare('SELECT * FROM users WHERE email=?').get(mail(m.email));
   const hash=await hashOf(String(m.pass??'').slice(0,72),u?u.salt:'нет');
   if(!u||!crypto.timingSafeEqual(hash,u.hash))fail('Неверная почта или пароль');
+  if(u.banned_until>Date.now())fail('Аккаунт заблокирован '+(u.banned_until>1e14?'навсегда':'до '+new Date(u.banned_until).toLocaleString('ru'))+(u.ban_reason?'. Причина: '+u.ban_reason:''));
   return{id:u.id,nick:u.nick,code:u.code};
  },
  rename(id,s){const nick=nickOf(s);db.prepare('UPDATE users SET nick=? WHERE id=?').run(nick,id);return nick},
@@ -50,7 +56,7 @@ module.exports={
   return token;
  },
  resume(token){
-  const u=db.prepare('SELECT u.id,u.nick,u.code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?').get(sha(token),Date.now());
+  const u=db.prepare('SELECT u.id,u.nick,u.code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>? AND u.banned_until<?').get(sha(token),Date.now(),Date.now());
   if(u)db.prepare('UPDATE sessions SET expires=? WHERE hash=?').run(Date.now()+TTL,sha(token));
   return u;
  },
@@ -70,7 +76,7 @@ module.exports={
  friends(id){return db.prepare('SELECT u.id,u.nick,u.code,f.ok,f.a=? mine FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE f.a=? OR f.b=? ORDER BY u.nick').all(id,id,id,id)},
  // средние показатели за 30 дней, нужно минимум 3 матча
  rating(){
-  return db.prepare('SELECT u.id,u.nick,u.code,COUNT(*) n,1.0*SUM(m.k)/MAX(SUM(m.d),1) kd,AVG(m.k) k,AVG(m.dmg) dmg FROM matches m JOIN users u ON u.id=m.user_id WHERE m.at>? GROUP BY u.id HAVING COUNT(*)>=3').all(Date.now()-30*86400000)
+  return db.prepare('SELECT u.id,u.nick,u.code,COUNT(*) n,1.0*SUM(m.k)/MAX(SUM(m.d),1) kd,AVG(m.k) k,AVG(m.dmg) dmg FROM matches m JOIN users u ON u.id=m.user_id WHERE m.at>? AND u.banned_until<? GROUP BY u.id HAVING COUNT(*)>=3').all(Date.now()-30*86400000,Date.now())
    .map(x=>({...x,score:Math.round(Math.min(x.kd,5)*400+x.k*20+x.dmg*.2)})).sort((a,b)=>b.score-a.score);
  },
  addTime(id,sec){db.prepare('UPDATE users SET seconds=seconds+? WHERE id=?').run(sec,id)},

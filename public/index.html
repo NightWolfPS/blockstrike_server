@@ -431,6 +431,7 @@ function showProfile(m){
 function menu(){st=null;closeChat();$('log').textContent='';flying.clear();loot.clear();loot.userData.key='';$('shop').hidden=true;clearSmoke();bombMesh.visible=kitMesh.visible=false;ambient();document.exitPointerLock();$('menu').hidden=!user;$('social').hidden=$('rating').hidden=true;if(!user)$('invite').hidden=true;$('auth').hidden=!!user;$('profile').hidden=true;$('hud').hidden=$('board').hidden=$('pause').hidden=$('opts').hidden=true;others.forEach(o=>scene.remove(o));others.clear()}
 const table=list=>'<table><tr><th>Пинг<th>Игрок<th>Убийства<th>Смерти<th>Урон</tr>'+[...list].sort((a,b)=>a.team-b.team||b.k-a.k).map(p=>`<tr class="t${p.team}"><td>${p.ping??'—'} мс<td>${p.name}<td>${p.k}<td>${p.d}<td>${p.dmg??'—'}`).join('')+'</table>';
 function on(m){
+ if(m.t==='kicked'){remember();const s=ws;ws=null;s.close();user=null;playing=false;menu();return say(m.text)}
  if(m.t==='err')return say(m.text);
  if(m.t==='expired'){remember();menu();return say('Сессия истекла, войдите снова')}
  if(m.t==='user'){remember(m.token);user=m.nick;myCode=m.code;$('code').textContent='Мой код: '+myCode+' (скопировать)';$('who').textContent=user;$('pass').value=$('pass2').value='';say('');return menu()}

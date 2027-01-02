@@ -11,6 +11,7 @@
 Свои звуки: положите в public/sounds файлы .ogg, .mp3 или .wav с именами glock, usp, p250, deagle, mp9, p90, galil, ak47, m4a4, nova, xm1014, ssg08, awp, knife, explosion, smoke, flashbang, jump, land, reload_ak47 (и так для любого ствола), step_concrete, step_sand, step_snow, step_metal.
 Редактор карт: отдельный файл map-editor.html. Чтобы ваши карты сразу попадали в игру, запускайте сервер с ADMINS=ваша@почта. Карты остальных лежат в maps/pending: одобрить — переместить файл в maps и перезапустить сервер.
 Свои текстуры: положите в public/textures картинки .png, .jpg или .webp с именами brick, plaster, concrete, wall, metal, container, rack, deck, crate, road, floor, sand, snow. Один повтор: brick, concrete, wall, metal, container, rack, deck — 2 м; plaster — 2,5 м; road, floor, sand, snow — 3 м; crate — вся грань ящика. Берите бесшовные картинки.
+Администрирование: запустите сервер с ADMINS=ваша@почта и откройте /admin. Там можно смотреть и менять игроков, матчи и друзей, банить на срок и делать копию базы.
 Клавиши, звук и графика меняются в «Настройках».
 Управление по умолчанию: WASD, пробел, мышь, 1/2/3 оружие, R перезарядка, Tab счёт, Esc меню, Enter или Y общий чат, U командный, B покупка, G выбросить, E подобрать с заменой, правая кнопка прицел снайперки, C присесть, 4 гранаты, Shift тихий шаг, E закладка/разминирование бомбы.
 

@@ -1,0 +1,46 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Block Strike: администрирование</title>
+<style>body{font:14px 'Trebuchet MS',sans-serif;background:#1d2631;color:#fff;margin:16px}input,button,select{font:inherit;padding:6px;margin:2px;border:0;border-radius:4px}button{cursor:pointer;background:#dfe6ee}table{border-collapse:collapse;margin-top:10px}td,th{border:1px solid #445;padding:4px 8px}.ban{background:#5a2730}[hidden]{display:none}#form{background:#243447;padding:10px;margin-top:10px;border-radius:6px}</style>
+<form id="login"><input id="email" type="email" placeholder="Почта администратора" required><input id="pass" type="password" placeholder="Пароль" required><button>Войти</button></form>
+<div id="panel" hidden><select id="table"><option value="users">Игроки</option><option value="matches">Матчи</option><option value="friends">Друзья</option></select><input id="search" placeholder="Ник, почта, код или id игрока"><button id="find">Найти</button><button id="prev">←</button><button id="next">→</button><button id="add">Добавить запись</button><button id="backup">Копия базы</button><div id="form" hidden></div><table id="rows"></table></div>
+<p id="msg"></p>
+<script>
+const $=id=>document.getElementById(id),el=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e};
+const NAMES={nick:'Ник',email:'Почта',code:'Код',seconds:'Секунд в игре',created:'Создан',banned_until:'Бан до',ban_reason:'Причина бана',user_id:'Id игрока',at:'Когда',mode:'Режим (tdm, bomb)',result:'Итог (win, loss, draw, left, stop)',k:'Убийства',d:'Смерти',dmg:'Урон',a:'От кого (id)',b:'Кому (id)',ok:'Приняли (1 или 0)',password:'Пароль',hours:'Часов (0 — навсегда)',reason:'Причина'};
+let token='',page=0,info={key:[],edit:[]};
+async function api(action,data={}){
+ const r=await fetch('admin/api',{method:'POST',body:JSON.stringify({action,token,...data})}),j=await r.json();
+ if(r.status===401){$('panel').hidden=true;$('login').hidden=false}
+ if(j.error)throw new Error(j.error);return j;
+}
+const safe=fn=>async()=>{$('msg').textContent='';try{await fn()}catch(e){$('msg').textContent=e.message}};
+const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=safe(fn);return b};
+function form(title,fields,values,send){
+ const box=$('form');box.textContent='';box.hidden=false;box.append(el('b',title+' '));const inputs={};
+ for(const f of fields){const label=el('label',' '+(NAMES[f]||f)+' '),i=document.createElement('input');i.value=values[f]??'';if(f==='password')i.type='password';inputs[f]=i;label.append(i);box.append(label)}
+ box.append(button('Сохранить',async()=>{await send(Object.fromEntries(fields.map(f=>[f,inputs[f].value])));box.hidden=true;await load()}),button('Отмена',async()=>{box.hidden=true}));
+}
+const date=v=>!v?'':v>1e14?'навсегда':new Date(v).toLocaleString('ru');
+async function load(){
+ const table=$('table').value;info=await api('list',{table,search:$('search').value,page});
+ const t=$('rows');t.textContent='';if(!info.rows.length){t.append(el('caption','Пусто'));return}
+ const cols=Object.keys(info.rows[0]),head=el('tr');for(const c of cols)head.append(el('th',NAMES[c]||c));t.append(head);
+ for(const row of info.rows){
+  const tr=el('tr'),banned=row.banned_until>Date.now(),key=Object.fromEntries(info.key.map(k=>[k,row[k]]));if(banned)tr.className='ban';
+  for(const c of cols)tr.append(el('td',['created','at','banned_until'].includes(c)?date(row[c]):row[c]));
+  const td=el('td');
+  td.append(button('Изменить',async()=>form('Изменить',info.edit,row,v=>api('update',{table,key,values:v}))),
+   button('Удалить',async()=>{if(confirm('Удалить запись без возможности восстановления?')){await api('remove',{table,key});await load()}}));
+  if(table==='users')td.append(banned?button('Разбанить',async()=>{await api('unban',{id:row.id});await load()}):button('Бан',async()=>form('Бан: '+row.nick,['hours','reason'],{hours:24},v=>api('ban',{id:row.id,...v}))),
+   button('Пароль',async()=>form('Новый пароль: '+row.nick,['password'],{},v=>api('password',{id:row.id,...v}))),
+   button('Матчи',async()=>{$('table').value='matches';$('search').value=row.id;page=0;await load()}));
+  tr.append(td);t.append(tr);
+ }
+}
+$('login').onsubmit=async e=>{e.preventDefault();await safe(async()=>{token=(await api('login',{email:$('email').value,password:$('pass').value})).token;$('pass').value='';$('login').hidden=true;$('panel').hidden=false;await load()})()};
+$('find').onclick=safe(async()=>{page=0;await load()});
+$('table').onchange=safe(async()=>{page=0;$('search').value='';$('form').hidden=true;await load()});
+$('prev').onclick=safe(async()=>{page=Math.max(0,page-1);await load()});
+$('next').onclick=safe(async()=>{page++;await load()});
+$('add').onclick=safe(async()=>{const table=$('table').value,fields={users:['nick','email','password'],matches:['user_id','mode','result','k','d','dmg'],friends:['a','b','ok']}[table];form('Новая запись',fields,{},v=>api('insert',{table,values:v}))});
+$('backup').onclick=safe(async()=>{$('msg').textContent='Копия сохранена: '+(await api('backup')).name});
+</script></html>
